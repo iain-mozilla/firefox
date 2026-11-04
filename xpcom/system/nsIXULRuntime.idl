@@ -205,6 +205,7 @@ interface nsIXULRuntime : nsISupports
   const unsigned long PROCESS_TYPE_RDD = 7;
   const unsigned long PROCESS_TYPE_FORKSERVER = 10;
   const unsigned long PROCESS_TYPE_UTILITY = 11;
+  const unsigned long PROCESS_TYPE_PWA = 12;
 
   /**
    * The type of the caller's process.  Returns one of the values above.
