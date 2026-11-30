@@ -21,6 +21,8 @@
 #include "nsIObserverService.h"
 #include "nsCRT.h"
 
+#include "../../../../../../widget/cocoa/nsCocoaWindow.h"
+
 #include <mach/message.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -61,7 +63,7 @@ void PWAProcessHost::InitAfterConnect(bool aSucceeded) {
     return;
   }
 
-  mPWAParent = MakeRefPtr<PWAParent>(this);
+  mPWAParent = MakeRefPtr<PWAParent>(this, mRemoteId);
   DebugOnly<bool> rv = TakeInitialEndpoint().Bind(mPWAParent.get());
   MOZ_ASSERT(rv);
 
@@ -217,7 +219,7 @@ RefPtr<ProcessConnectionPromise> PWAProcessHost::InitializeChannel() {
     perror("Sending child id");
     return ProcessConnectionPromise::CreateAndReject(-12, __func__);
   }
-  
+
   if (PWAConnectionUtils::WriteCString(mChildConnection, mInitialChannelIdString) == -1) {
     perror("Sending channel Id");
     return ProcessConnectionPromise::CreateAndReject(-6, __func__);
@@ -409,34 +411,27 @@ PWAManager::Listen() {
     }
 
     printf("Accepted connection,  creating host for Child\n");
-    RefPtr<PWAProcessHost> host = MakeRefPtr<PWAProcessHost>(childConnection);
+    RefPtr<PWAProcessHost> host = MakeRefPtr<PWAProcessHost>(childConnection, ++mLastId);
 
     mHosts.AppendElement(host);
     printf("Invoke async\n");
-    mozilla::InvokeAsync(
+    InvokeAsync(
       GetMainThreadSerialEventTarget(), host.get(), __func__,
       &PWAProcessHost::SetupConnection);
-      /*
-        ->Then(
-        GetMainThreadSerialEventTarget(), __func__,
-        [this, host = std::move(host)](bool result) {
-          printf("SetupConnection->Then %d\n", this->mChildPid);
-          MOZ_ASSERT(NS_IsMainThread());
 
-          PWAParent* parent = new PWAParent(host);
-          mPWAs.AppendElement(parent);
-          // return ProcessConnectionPromise::CreateAndResolve(result, __func__);
-          return mozilla::InvokeAsync(
-            XRE_GetAsyncIOEventTarget(), parent, __func__,
-            &PWAParent::Init);
-        },
-        [](int32_t aError) {
-          printf("Got an error from somewhere %d\n", aError);
-          return ProcessConnectionPromise::CreateAndReject(aError, __func__);
-        }
-      );*/
     printf("returning to listen\n");
   }
+}
+
+RefPtr<PWAParent>
+PWAManager::GetPWA(uint32_t remoteId) {
+  for (PWAProcessHost* host : mHosts) {
+    if (host->GetRemoteId() == remoteId) {
+      return host->GetPWA();
+    }
+  }
+
+  return nullptr;
 }
 
 } // namespace pwa
@@ -449,4 +444,12 @@ NS_InitPWAManager() {
   }
 
   mozilla::pwa::sManager = new mozilla::pwa::PWAManager();
+}
+
+already_AddRefed<nsIWidget> nsIWidget::CreateRemoteWidget(uint32_t aRemoteId) {
+  printf("*** Create remote widget\n");
+  RefPtr<mozilla::pwa::PWAParent> pwa = mozilla::pwa::sManager->GetPWA(aRemoteId);
+
+  nsCOMPtr<nsIWidget> window = new nsCocoaWindow(pwa.forget());
+  return window.forget();
 }

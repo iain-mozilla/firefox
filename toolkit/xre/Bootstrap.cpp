@@ -63,6 +63,11 @@ class BootstrapImpl final : public Bootstrap {
   virtual nsresult XRE_InitPWAProcess(const char* uuid, int argc, char* argv[]) override {
     return ::XRE_InitPWAProcess(uuid, argc, argv);
   }
+  virtual int do_main(int argc, char* argv[], char* envp[]) override {
+    BootstrapConfig config;
+    return 0;
+  }
+
 #endif
   virtual void XRE_EnableSameExecutableForContentProc() override {
     ::XRE_EnableSameExecutableForContentProc();

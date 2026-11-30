@@ -3,15 +3,17 @@
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 UNIFIED_SOURCES += [
-  'PWAManager.cpp',
-  'PWAParent.cpp',
-  'PWAWindowParent.cpp',
+  'PWAManager.mm',
+  'PWAParent.mm',
+  'PWAViewParent.mm',
+  'PWAWindowParent.mm',
 ]
 
 EXPORTS.mozilla.pwa += [
   'ConnectionError.h',
   'PWAManager.h',
   'PWAParent.h',
+  'PWAViewParent.h',
   'PWAWindowParent.h',
 ]
 FINAL_LIBRARY = 'xul'

@@ -156,7 +156,8 @@ nsresult AppWindow::Initialize(nsIAppWindow* aParent, nsIAppWindow* aOpener,
                                int32_t aInitialWidth, int32_t aInitialHeight,
                                bool aIsHiddenWindow,
                                widget::InitData& widgetInitData,
-                               nsIOpenWindowInfo* aOpenWindowInfo) {
+                               nsIOpenWindowInfo* aOpenWindowInfo,
+                               uint32_t aRemoteId) {
   nsresult rv;
   nsCOMPtr<nsIWidget> parentWidget;
 
@@ -182,6 +183,10 @@ nsresult AppWindow::Initialize(nsIAppWindow* aParent, nsIAppWindow* aOpener,
   // Create top level window
   if (gfxPlatform::IsHeadless()) {
     mWindow = nsIWidget::CreateHeadlessWidget();
+#ifdef XP_MACOSX
+  } else if (aRemoteId) {
+    mWindow = nsIWidget::CreateRemoteWidget(aRemoteId);
+#endif
   } else {
     mWindow = nsIWidget::CreateTopLevelWindow();
   }
@@ -2056,7 +2061,7 @@ NS_IMETHODIMP AppWindow::CreateNewChromeWindow(int32_t aChromeFlags,
   // Just do a normal create of a window and return.
   nsCOMPtr<nsIAppWindow> newWindow;
   appShell->CreateTopLevelWindow(
-      this, nullptr, aChromeFlags, nsIAppShellService::SIZE_TO_CONTENT,
+      this, nullptr, 0, aChromeFlags, nsIAppShellService::SIZE_TO_CONTENT,
       nsIAppShellService::SIZE_TO_CONTENT, getter_AddRefs(newWindow));
 
   NS_ENSURE_TRUE(newWindow, NS_ERROR_FAILURE);
@@ -2095,7 +2100,7 @@ NS_IMETHODIMP AppWindow::CreateNewContentWindow(
   nsCOMPtr<nsIAppWindow> newWindow;
   {
     AutoNoJSAPI nojsapi;
-    appShell->CreateTopLevelWindow(this, uri, aChromeFlags, 615, 480,
+    appShell->CreateTopLevelWindow(this, uri, 0, aChromeFlags, 615, 480,
                                    getter_AddRefs(newWindow));
     NS_ENSURE_TRUE(newWindow, NS_ERROR_FAILURE);
   }

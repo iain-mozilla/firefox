@@ -5,6 +5,7 @@
 UNIFIED_SOURCES += [
     'PWAChild.mm',
     'PWAProcessChild.mm',
+    'PWAViewChild.mm',
     'PWAWindow.mm',
     'PWAWindowChild.mm',
 ]
@@ -12,6 +13,7 @@ UNIFIED_SOURCES += [
 EXPORTS.mozilla.pwa += [
     'PWAChild.h',
     'PWAProcessChild.h',
+    'PWAViewChild.h',
     'PWAWindow.h',
     'PWAWindowChild.h',
 ]

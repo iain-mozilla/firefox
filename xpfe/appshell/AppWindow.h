@@ -128,7 +128,7 @@ class AppWindow final : public nsIBaseWindow,
   nsresult Initialize(nsIAppWindow* aParent, nsIAppWindow* aOpener,
                       int32_t aInitialWidth, int32_t aInitialHeight,
                       bool aIsHiddenWindow, widget::InitData& widgetInitData,
-                      nsIOpenWindowInfo* aOpenWindowInfo);
+                      nsIOpenWindowInfo* aOpenWindowInfo, uint32_t aRemoteId);
 
   nsDocShell* GetDocShell() { return mDocShell; }
 

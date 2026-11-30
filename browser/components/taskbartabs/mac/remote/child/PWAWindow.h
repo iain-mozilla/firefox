@@ -5,15 +5,25 @@
 #ifndef PWAWindow_h
 #define PWAWindow_h
 
+namespace mozilla {
+namespace pwa {
+  class PWAWindowChild;
+}
+}
+
 #import <Cocoa/Cocoa.h>
+#include "PWAWindowChild.h"
 
-// FIXME: A wrapper class to get round objc++ in headers included by cpp files
-class PWAWindow {
- public:
-  PWAWindow();
+@interface Delegate : NSObject <NSWindowDelegate> {
+ @private
+  mozilla::pwa::PWAWindowChild* mWindow;
+}
+@end
 
- private:
-  NSWindow* mWindow;
-};
+@interface PWAWindow : NSWindow {
+ @private
+  mozilla::pwa::PWAWindowChild* mWindow;
+}
+@end
 
 #endif

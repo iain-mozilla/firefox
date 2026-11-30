@@ -40,6 +40,7 @@ interface nsIWindowCreator : nsISupports {
   */
   [can_run_script]
   nsIWebBrowserChrome createChromeWindow(in nsIWebBrowserChrome parent,
+                                         in uint32_t remoteId,
                                          in uint32_t chromeFlags,
                                          in nsIOpenWindowInfo aOpenWindowInfo,
                                          out boolean cancel);

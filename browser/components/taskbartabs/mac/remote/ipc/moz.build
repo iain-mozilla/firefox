@@ -4,18 +4,13 @@
 
 IPDL_SOURCES += [
     'PPWA.ipdl',
-#    'PPWAChildView.ipdl',
+    'PPWAView.ipdl',
     'PPWAWindow.ipdl',
 ]
 
-# EXPORTS.mozilla.pwa += [
-#     'PWAChild.h',
-#     'PWAChildViewChild.h',
-#     'PWAChildViewParent.h',
-#     'PWAParent.h',
-#     'PWAWindowChild.h',
-#     'PWAWindowParent.h',
-# ]
+EXPORTS += [
+    'PWATraits.h',
+]
 
 FINAL_LIBRARY = 'xul'
 

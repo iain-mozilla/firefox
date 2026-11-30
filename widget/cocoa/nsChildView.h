@@ -24,6 +24,8 @@
 #include "nsIWeakReferenceUtils.h"
 #include "nsRegion.h"
 
+#include "mozilla/pwa/PWAViewParent.h"
+
 #include "CFTypeRefPtr.h"
 #include "ViewRegion.h"
 #include "nsIDragService.h"
@@ -35,6 +37,8 @@
 
 class nsChildView;
 class nsCocoaWindow;
+
+using mozilla::pwa::PWAViewParent;
 
 namespace {
 class GLPresenter;

@@ -102,6 +102,7 @@ class Bootstrap {
 
 #ifdef XP_MACOSX
   virtual nsresult XRE_InitPWAProcess(const char* uuid, int argc, char*argv[]) = 0;
+  virtual int do_main(int argc, char* argv[], char* envp[]) = 0;
 #endif
 
   virtual void XRE_EnableSameExecutableForContentProc() = 0;

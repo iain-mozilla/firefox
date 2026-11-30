@@ -6,8 +6,15 @@
 #define PWAWindowChild_h
 
 #include "mozilla/pwa/PPWAWindowChild.h"
+#include "nsIWidget.h"
 
-class PWAWindow;
+#ifdef __OBJC__
+@class PWAWindow;
+@class Delegate;
+#else
+using PWAWindow = void;
+using Delegate = void;
+#endif
 
 namespace mozilla {
 namespace pwa {
@@ -19,16 +26,25 @@ class PWAWindowChild final : public PPWAWindowChild {
  public:
   NS_INLINE_DECL_THREADSAFE_REFCOUNTING(PWAWindowChild, override);
 
-  PWAWindowChild();
+  explicit PWAWindowChild(DesktopIntRect aOuterBounds,
+    LayoutDeviceIntRect aInnerBounds, BorderStyle aBorderStyle);
+
+  void UpdateState();
 
  private:
   friend PPWAWindowChild;
   ~PWAWindowChild() = default;
 
-  mozilla::ipc::IPCResult RecvSetTitle(nsString title);
+  PPWAViewChild* AllocPPWAViewChild(LayoutDeviceIntRect bounds, uint32_t layerContextId);
+  ipc::IPCResult RecvSetTitle(nsString title);
+  ipc::IPCResult RecvShow(bool state);
+  ipc::IPCResult RecvDestroy();
+
   void ActorDestroy(ActorDestroyReason aWhy) override;
 
   PWAWindow* mWindow;
+  Delegate* mDelegate;
+  // already_AddRefed<nsIWidget> mWidget;
 };
 
 } // namespace pwa

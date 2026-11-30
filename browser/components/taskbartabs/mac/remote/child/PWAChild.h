@@ -35,7 +35,8 @@ class PWAChild: public PPWAChild {
     // mPWAWindowChild = nullptr;
   }
 
-  mozilla::ipc::IPCResult RecvCreatePWAWindowChild(Endpoint<PPWAWindowChild>&& aEndpoint);
+  mozilla::ipc::IPCResult RecvCreatePWAWindow(Endpoint<PPWAWindowChild>&& aEndpoint,
+    DesktopIntRect aOuterBounds, LayoutDeviceIntRect aInnerBounds, BorderStyle aBorderStyle);
 
   ~PWAChild();
 

@@ -3,6 +3,8 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 #include "nsCocoaWindow.h"
+#include <Foundation/Foundation.h>
+#include <QuartzCore/QuartzCore.h>
 
 #include "CocoaCompositorWidget.h"
 #include "GLContextCGL.h"
@@ -187,14 +189,17 @@ static uint32_t sUniqueKeyEventId = 0;
 // The view that will do our drawing or host our NSOpenGLContext or Core
 // Animation layer.
 @interface PixelHostingView : NSView {
+  @private // FIXME: Do we need this?
+  CALayer* mLayer;
 }
 
+- (instancetype)initWithFrame:(NSRect)frameRect layer:(CALayer*)inLayer;
 @end
 
 @interface ChildView (Private)
 
 // sets up our view, attaching it to its owning gecko view
-- (id)initWithFrame:(NSRect)inFrame geckoChild:(nsCocoaWindow*)inChild;
+- (id)initWithFrame:(NSRect)inFrame geckoChild:(nsCocoaWindow*)inChild layer:(CALayer*)inLayer;
 
 // set up a gecko mouse event based on a cocoa mouse event
 - (void)convertCocoaMouseWheelEvent:(NSEvent*)aMouseEvent
@@ -1794,8 +1799,8 @@ NSEvent* gLastDragMouseDownEvent = nil;  // [strong]
                   nil]];
 }
 
-// initWithFrame:geckoChild:
-- (id)initWithFrame:(NSRect)inFrame geckoChild:(nsCocoaWindow*)inChild {
+// initWithFrame:geckoChild:layer:
+- (id)initWithFrame:(NSRect)inFrame geckoChild:(nsCocoaWindow*)inChild layer:(CALayer*)inLayer {
   NS_OBJC_BEGIN_TRY_BLOCK_RETURN;
 
   self = [super initWithFrame:inFrame];
@@ -1837,7 +1842,7 @@ NSEvent* gLastDragMouseDownEvent = nil;  // [strong]
   [self addSubview:mNonDraggableViewsContainer];
   [self addSubview:mVibrancyViewsContainer];
 
-  mPixelHostingView = [[PixelHostingView alloc] initWithFrame:bounds];
+  mPixelHostingView = [[PixelHostingView alloc] initWithFrame:bounds layer:inLayer];
   mPixelHostingView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
 
   [self addSubview:mPixelHostingView];
@@ -4862,16 +4867,21 @@ nsresult nsCocoaWindow::RestoreHiDPIMode() {
 @end
 
 @implementation PixelHostingView
-- (id)initWithFrame:(NSRect)aRect {
+- (id)initWithFrame:(NSRect)aRect layer:(CALayer*)inLayer {
   self = [super initWithFrame:aRect];
   if (!self) {
     return nil;
   }
 
   self.wantsLayer = YES;
+  mLayer = [inLayer retain];
   self.layerContentsRedrawPolicy = NSViewLayerContentsRedrawDuringViewResize;
 
   return self;
+}
+
+- (CALayer*)layer {
+  return mLayer ? mLayer : [super layer];
 }
 
 - (BOOL)isFlipped {
@@ -5073,8 +5083,10 @@ BOOL ChildViewMouseTracker::WindowAcceptsEvent(NSWindow* aWindow,
   return [aView inactiveWindowAcceptsMouseEvent:aEvent];
 }
 
-nsCocoaWindow::nsCocoaWindow()
-    : mWindow(nil),
+nsCocoaWindow::nsCocoaWindow(RefPtr<PWAParent> aPWA)
+    : mPWA(aPWA),
+      mPWAWindow(nullptr),
+      mWindow(nil),
       mDelegate(nil),
       mChildView(nil),
       mBackingScaleFactor(0.0),
@@ -5224,9 +5236,33 @@ nsresult nsCocoaWindow::Create(nsIWidget* aParent, const DesktopIntRect& aRect,
   // create our content NSView and hook it up to our parent. Recall that
   // NS_NATIVE_WIDGET is the NSView.
   NSView* contentView = mWindow.contentView;
-  mChildView = [[ChildView alloc]
-      initWithFrame:mWindow.childViewFrameRectForCurrentBounds
-         geckoChild:this];
+  NSRect childFrame = mWindow.childViewFrameRectForCurrentBounds;
+  CGFloat scaleFactor = nsCocoaUtils::GetBackingScaleFactor(contentView);
+
+  RefPtr<PWAWindowParent> remoteWindow = nullptr;
+  id windowDelegate = mWindow.delegate;
+  if ([windowDelegate isKindOfClass:[WindowDelegate class]]) {
+    RefPtr<nsCocoaWindow> parentWindow = [(WindowDelegate*)windowDelegate geckoWidget];
+    if (parentWindow) {
+      remoteWindow = parentWindow->GetRemoteWindow();
+    }
+  }
+
+  NSLog(@"*** *** child frame: %@", NSStringFromRect(childFrame));
+  NSLog(@"mBounds: %dx%d", mBounds.X(), mBounds.Y());
+  if (remoteWindow) {
+    CALayer* rootLayer = [CALayer layer];
+    [rootLayer setBounds:childFrame];
+    [rootLayer setContentsScale:scaleFactor];
+    [rootLayer setContentsGravity:kCAGravityTopLeft];
+    mChildView = [[ChildView alloc] initWithFrame:childFrame geckoChild: this layer:rootLayer];
+    mRemoteView = remoteWindow->CreateView(mBounds, rootLayer);
+  } else {
+    mChildView = [[ChildView alloc]
+        initWithFrame: childFrame
+          geckoChild:this
+          layer: nil];
+  }
   mChildView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
 
   mNativeLayerRoot =
@@ -5495,6 +5531,11 @@ nsresult nsCocoaWindow::CreateNativeWindow(const NSRect& aRect,
 
   [WindowDataMap.sharedWindowDataMap ensureDataForWindow:mWindow];
   mWindowMadeHere = true;
+
+  if (mPWA) {
+    printf("*** *** *** Creating a remote window\n");
+    mPWAWindow = mPWA->CreateRemoteWindow();
+  }
 
   return NS_OK;
 
@@ -7218,6 +7259,10 @@ nsresult nsCocoaWindow::SetTitle(const nsAString& aTitle) {
     [mWindow setTitle:title];
   }
 
+  if (mPWAWindow) {
+    (void)mPWAWindow->SendSetTitle(PromiseFlatString(aTitle));
+  }
+
   return NS_OK;
 
   NS_OBJC_END_TRY_BLOCK_RETURN(NS_ERROR_FAILURE);
@@ -7816,12 +7861,12 @@ bool nsCocoaWindow::GetEditCommands(NativeKeyBindingsType aType,
 }
 
 already_AddRefed<nsIWidget> nsIWidget::CreateTopLevelWindow() {
-  nsCOMPtr<nsIWidget> window = new nsCocoaWindow();
+  nsCOMPtr<nsIWidget> window = new nsCocoaWindow(nullptr);
   return window.forget();
 }
 
 already_AddRefed<nsIWidget> nsIWidget::CreateChildWindow() {
-  nsCOMPtr<nsIWidget> window = new nsCocoaWindow();
+  nsCOMPtr<nsIWidget> window = new nsCocoaWindow(nullptr);
   return window.forget();
 }
 

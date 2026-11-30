@@ -40,6 +40,7 @@ interface nsIAppShellService : nsISupports
   [can_run_script]
   nsIAppWindow createTopLevelWindow(in nsIAppWindow aParent,
                                     in nsIURI aUrl,
+                                    in uint32_t aRemoteId,
                                     in uint32_t aChromeMask,
                                     in long aInitialWidth,
                                     in long aInitialHeight);

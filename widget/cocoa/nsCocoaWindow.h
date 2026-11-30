@@ -20,11 +20,18 @@
 #include "nsIWidget.h"
 #include "nsTouchBar.h"
 
+#include "mozilla/pwa/PWAParent.h"
+#include "mozilla/pwa/PWAWindowParent.h"
+
 class nsCocoaWindow;
 class nsChildView;
 class nsMenuBarX;
 class nsMenuItemX;
 @class ChildView;
+
+using mozilla::pwa::PWAParent;
+using mozilla::pwa::PWAWindowParent;
+using mozilla::pwa::PWAViewParent;
 
 namespace mozilla {
 enum class NativeKeyBindingsType : uint8_t;
@@ -219,7 +226,8 @@ class nsCocoaWindow final : public nsIWidget {
   typedef nsIWidget Inherited;
 
  public:
-  nsCocoaWindow();
+  // nsCocoaWindow();
+  explicit nsCocoaWindow(RefPtr<PWAParent> aPWA);
 
   // Check if this window should use NSPopover for popup/menu display
   bool ShouldUseNSPopover() const;
@@ -497,6 +505,7 @@ class nsCocoaWindow final : public nsIWidget {
   }
 
   NSWindow* GetCocoaWindow() { return [[mWindow retain] autorelease]; }
+  PWAWindowParent* GetRemoteWindow() { return mPWAWindow.get(); }
 
   void SetMenuBar(RefPtr<nsMenuBarX>&& aMenuBar);
   already_AddRefed<nsMenuBarX> GetMenuBar();
@@ -571,6 +580,9 @@ class nsCocoaWindow final : public nsIWidget {
 
   void UpdateFullscreenState(bool aFullScreen, bool aNativeMode);
   nsresult DoMakeFullScreen(bool aFullScreen, bool aUseSystemTransition);
+
+  RefPtr<PWAParent> mPWA;
+  RefPtr<PWAWindowParent> mPWAWindow;
 
   BaseWindow* mWindow;  // our cocoa window [STRONG]
   // window upon closing it, held through our destructor. This is useful
@@ -733,6 +745,8 @@ class nsCocoaWindow final : public nsIWidget {
   // This is class state for tracking which nsCocoaWindow, if any, is in the
   // middle of a native fullscreen transition.
   static nsCocoaWindow* sWindowInNativeTransition;
+
+  RefPtr<PWAViewParent> mRemoteView;
 
   // This function returns true if the caller has been able to claim the sole
   // permission to start a native transition. It must be followed by a call

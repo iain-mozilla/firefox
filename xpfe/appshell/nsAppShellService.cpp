@@ -115,7 +115,7 @@ nsAppShellService::CreateHiddenWindow() {
   NS_ENSURE_SUCCESS(rv, rv);
 
   RefPtr<AppWindow> newWindow;
-  rv = JustCreateTopWindow(nullptr, url, chromeMask, initialWidth,
+  rv = JustCreateTopWindow(nullptr, url, 0, chromeMask, initialWidth,
                            initialHeight, true, getter_AddRefs(newWindow));
   NS_ENSURE_SUCCESS(rv, rv);
 
@@ -148,6 +148,7 @@ nsAppShellService::DestroyHiddenWindow() {
  */
 NS_IMETHODIMP
 nsAppShellService::CreateTopLevelWindow(nsIAppWindow* aParent, nsIURI* aUrl,
+                                        uint32_t aRemoteId,
                                         uint32_t aChromeMask,
                                         int32_t aInitialWidth,
                                         int32_t aInitialHeight,
@@ -157,7 +158,7 @@ nsAppShellService::CreateTopLevelWindow(nsIAppWindow* aParent, nsIURI* aUrl,
   StartupTimeline::RecordOnce(StartupTimeline::CREATE_TOP_LEVEL_WINDOW);
 
   RefPtr<AppWindow> newWindow;
-  rv = JustCreateTopWindow(aParent, aUrl, aChromeMask, aInitialWidth,
+  rv = JustCreateTopWindow(aParent, aUrl, aRemoteId, aChromeMask, aInitialWidth,
                            aInitialHeight, false, getter_AddRefs(newWindow));
   newWindow.forget(aResult);
 
@@ -445,7 +446,7 @@ nsAppShellService::CreateWindowlessBrowser(bool aIsChrome, uint32_t aChromeMask,
  * Just do the window-making part of CreateTopLevelWindow
  */
 nsresult nsAppShellService::JustCreateTopWindow(
-    nsIAppWindow* aParent, nsIURI* aUrl, uint32_t aChromeMask,
+    nsIAppWindow* aParent, nsIURI* aUrl, uint32_t aRemoteId, uint32_t aChromeMask,
     int32_t aInitialWidth, int32_t aInitialHeight, bool aIsHiddenWindow,
     AppWindow** aResult) {
   using BorderStyle = widget::BorderStyle;
@@ -601,7 +602,7 @@ nsresult nsAppShellService::JustCreateTopWindow(
 
   nsresult rv = window->Initialize(
       parent, center ? aParent : nullptr, aInitialWidth, aInitialHeight,
-      aIsHiddenWindow, widgetInitData, openWindowInfo);
+      aIsHiddenWindow, widgetInitData, openWindowInfo, aRemoteId);
 
   NS_ENSURE_SUCCESS(rv, rv);
 

@@ -5,7 +5,10 @@
 #ifndef PWAWindowParent_h
 #define PWAWindowParent_h
 
+#include "PWAViewParent.h"
 #include "mozilla/pwa/PPWAWindowParent.h"
+
+#import <QuartzCore/CALayer.h>
 
 namespace mozilla {
 namespace pwa {
@@ -17,13 +20,22 @@ class PWAWindowParent final : public PPWAWindowParent {
  public:
   NS_INLINE_DECL_THREADSAFE_REFCOUNTING(PWAWindowParent, override)
 
+  PWAWindowParent() = default;
+  PWAViewParent* CreateView(mozilla::LayoutDeviceIntRect bounds, CALayer* layer);
+
+ protected:
+  // Don't know if these are needed
+  PPWAViewParent* AllocPPWAViewParent(mozilla::LayoutDeviceIntRect bounds, uint32_t layerContextId);
+  bool DeallocPPWAViewParent(PPWAViewParent* aActor);
+
  private:
   friend class PPWAWindowParent;
 
-  PWAWindowParent() = default;
   ~PWAWindowParent() = default;
 
   void ActorDestroy(ActorDestroyReason aWhy) override;
+
+  nsTArray<RefPtr<PWAViewParent>> mViews;
 };
 
 } // namespace pwa

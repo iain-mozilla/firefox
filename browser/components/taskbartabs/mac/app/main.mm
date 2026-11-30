@@ -10,7 +10,7 @@ using namespace mozilla;
 
 Bootstrap::UniquePtr gBootstrap;
 
-int main(int argc, char * argv[]) {
+int main(int argc, char* argv[]) {
     NSString* bundlePath = [[[NSBundle mainBundle] bundleURL] path];
     NSString* parentPath = [bundlePath stringByDeletingLastPathComponent];
     NSString* firefoxPath = [parentPath stringByAppendingPathComponent:@"NightlyDebug.app/Contents/MacOS/firefox"];

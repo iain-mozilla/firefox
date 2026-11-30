@@ -6,12 +6,14 @@
 #define PWAPARENT_H
 
 #include "PWAManager.h"
+#include "PWAWindowParent.h"
 #include "mozilla/WeakPtr.h"
 #include "mozilla/dom/MemoryReportRequest.h"
 #include "mozilla/dom/PContentParent.h"
 #include "mozilla/ipc/CrashReporterHelper.h"
 #include "mozilla/pwa/PPWAParent.h"
 #include "mozilla/pwa/PWAManager.h"
+#include "nsIXULWindow.h"
 
 #include "nsTArray.h"
 
@@ -29,12 +31,13 @@ class PWAParent final : public PPWAParent,
   NS_INLINE_DECL_THREADSAFE_REFCOUNTING(PWAParent, override)
 
   friend class UtilityProcessHost;
-  explicit PWAParent(PWAProcessHost* host);
+  explicit PWAParent(PWAProcessHost* host, uint32_t remoteId);
   bool Init();
 
   int GetChannelHandle() { return mChannelHandle; }
   const char* GetInitialChannelId() { return mInitialChannelIdString; }
 
+  // already_AddRefed<PWAWindowParent> CreateRemoteWindow();
   void Shutdown();
 
  private:
@@ -45,9 +48,11 @@ class PWAParent final : public PPWAParent,
   mozilla::ipc::IPCResult RecvChildConnected();
 
   RefPtr<PWAProcessHost> mHost;
+  uint32_t mRemoteId;
   void ActorDestroy(ActorDestroyReason aWhy) override;
   int mChannelHandle;
   char mInitialChannelIdString[NSID_LENGTH];
+  nsCOMPtr<nsIXULWindow> mWindow;
 };
 
 } // namespace pwa

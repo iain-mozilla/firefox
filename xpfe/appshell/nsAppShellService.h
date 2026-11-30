@@ -30,7 +30,7 @@ class nsAppShellService final : public nsIAppShellService, public nsIObserver {
 
   MOZ_CAN_RUN_SCRIPT
   nsresult JustCreateTopWindow(nsIAppWindow* aParent, nsIURI* aUrl,
-                               uint32_t aChromeMask, int32_t aInitialWidth,
+                               uint32_t aRemoteId, uint32_t aChromeMask, int32_t aInitialWidth,
                                int32_t aInitialHeight, bool aIsHiddenWindow,
                                mozilla::AppWindow** aResult);
   uint32_t CalculateWindowZLevel(nsIAppWindow* aParent, uint32_t aChromeMask);

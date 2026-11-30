@@ -761,6 +761,7 @@ nsAppStartup::GetShowedPreXULSkeletonUI(bool* aResult) {
 
 NS_IMETHODIMP
 nsAppStartup::CreateChromeWindow(nsIWebBrowserChrome* aParent,
+                                 uint32_t aRemoteId,
                                  uint32_t aChromeFlags,
                                  nsIOpenWindowInfo* aOpenWindowInfo,
                                  bool* aCancel, nsIWebBrowserChrome** _retval) {
@@ -810,7 +811,7 @@ nsAppStartup::CreateChromeWindow(nsIWebBrowserChrome* aParent,
     if (!appShell) return NS_ERROR_FAILURE;
 
     appShell->CreateTopLevelWindow(
-        nullptr, nullptr, aChromeFlags, nsIAppShellService::SIZE_TO_CONTENT,
+        nullptr, nullptr, aRemoteId, aChromeFlags, nsIAppShellService::SIZE_TO_CONTENT,
         nsIAppShellService::SIZE_TO_CONTENT, getter_AddRefs(newWindow));
   }
 

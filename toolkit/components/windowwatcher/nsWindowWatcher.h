@@ -56,6 +56,7 @@ class nsWindowWatcher : public nsIWindowWatcher,
       bool aCalledFromJS, bool aIsForPrinting);
 
   static bool HaveSpecifiedSize(const mozilla::dom::WindowFeatures& features);
+  static uint32_t GetRemoteId(const mozilla::dom::WindowFeatures& aFeatures);
 
   /**
    * Creates a load state from the given uri and the parent window.
@@ -122,7 +123,7 @@ class nsWindowWatcher : public nsIWindowWatcher,
 
  private:
   MOZ_CAN_RUN_SCRIPT_BOUNDARY nsresult CreateChromeWindow(
-      nsIWebBrowserChrome* aParentChrome, uint32_t aChromeFlags,
+      nsIWebBrowserChrome* aParentChrome, uint32_t aRemoteId, uint32_t aChromeFlags,
       nsIOpenWindowInfo* aOpenWindowInfo, nsIWebBrowserChrome** aResult);
 
  protected:
