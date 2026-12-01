@@ -20,10 +20,12 @@ PWAProcessChild::PWAProcessChild(IPC::Channel::ChannelHandle aClientHandle,
 bool PWAProcessChild::Init(int aArgc, char* aArgv[]) { return true; }
 
 bool PWAProcessChild::Init(const char* parentBuildId,
-                           std::vector<nsCString> sharedMemoryHandles) {
+                           std::vector<nsCString> sharedMemoryHandles,
+                           const nsACString& aTaskbarTabId,
+                           const nsACString& aURL) {
   printf("*** PWAProcessChild Init\n");
   return mChild->Init(parentBuildId, std::move(sharedMemoryHandles),
-                      TakeInitialEndpoint());
+                      TakeInitialEndpoint(), aTaskbarTabId, aURL);
 }
 
 void PWAProcessChild::CleanUp() {}

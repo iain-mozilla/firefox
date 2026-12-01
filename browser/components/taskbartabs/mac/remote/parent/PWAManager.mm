@@ -47,7 +47,7 @@ void PWAProcessHost::InitAfterConnect(bool aSucceeded) {
     return;
   }
 
-  mPWAParent = MakeRefPtr<PWAParent>(this, mRemoteId, mPWAId);
+  mPWAParent = MakeRefPtr<PWAParent>(this, mRemoteId);
   DebugOnly<bool> rv = TakeInitialEndpoint().Bind(mPWAParent.get());
   MOZ_ASSERT(rv);
 }
@@ -133,8 +133,8 @@ RefPtr<ProcessConnectionPromise> PWAProcessHost::InitializeChannel() {
 
   mParentPid = base::GetCurrentProcId();
 
-  // The ID of the Taskbar Tab that the process displays. It's also part of
-  // the mach service name.
+  // The ID of the Taskbar Tab that the process displays, if it has one, which
+  // is part of the mach service name. ChildConnected identifies the app.
   nsCString uuid;
   if (PWAConnectionUtils::ReadString(mChildConnection, uuid) == -1) {
     perror("Reading uuid");
@@ -148,7 +148,6 @@ RefPtr<ProcessConnectionPromise> PWAProcessHost::InitializeChannel() {
       })) {
     return ProcessConnectionPromise::CreateAndReject(-11, __func__);
   }
-  mPWAId = uuid;
 
   std::string machServiceName(
       StringPrintf("org.mozilla.machname.%s.%d", uuid.get(),

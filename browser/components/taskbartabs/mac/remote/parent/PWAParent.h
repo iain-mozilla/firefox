@@ -18,9 +18,7 @@ class PWAParent final : public PPWAParent {
  public:
   NS_INLINE_DECL_THREADSAFE_REFCOUNTING(PWAParent, override)
 
-  // aPWAId is the ID of the Taskbar Tab that the PWA process displays.
-  PWAParent(PWAProcessHost* aHost, uint32_t aRemoteId,
-            const nsACString& aPWAId);
+  PWAParent(PWAProcessHost* aHost, uint32_t aRemoteId);
 
   // Opens a native window in the PWA process and binds aWindow to it.
   bool OpenWindow(PWAWindowParent* aWindow, const DesktopIntRect& aFrame,
@@ -32,7 +30,8 @@ class PWAParent final : public PPWAParent {
 
   ~PWAParent();
 
-  ipc::IPCResult RecvChildConnected();
+  ipc::IPCResult RecvChildConnected(const nsCString& aTaskbarTabId,
+                                    const nsCString& aURL);
   ipc::IPCResult RecvInitCrashReporter(const CrashReporterInitArgs& aInitArgs) {
     return IPC_OK();
   }
@@ -40,7 +39,6 @@ class PWAParent final : public PPWAParent {
 
   RefPtr<PWAProcessHost> mHost;
   uint32_t mRemoteId;
-  nsCString mPWAId;
 };
 
 }  // namespace mozilla::pwa

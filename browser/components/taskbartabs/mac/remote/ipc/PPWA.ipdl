@@ -21,7 +21,9 @@ async protocol PPWA {
 parent:
   async InitCrashReporter(CrashReporterInitArgs aInitArgs);
 
-  async ChildConnected();
+  // The web app to show: a Taskbar Tab ID, its URL, or both. Either may be
+  // empty.
+  async ChildConnected(nsCString aTaskbarTabId, nsCString aURL);
 
 child:
   // Creates a native window showing the CAContext aLayerContextId.

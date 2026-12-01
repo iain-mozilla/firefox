@@ -21,8 +21,10 @@ class PWAProcessChild final : public mozilla::ipc::ProcessChild {
   // PWAProcessChild(ProcessId aProcessId);
 
   bool Init(int aArgc, char* aArgv[]) override;
+  // aTaskbarTabId and aURL identify the web app to show; either may be empty.
   bool Init(const char* parentBuildId,
-            std::vector<nsCString> sharedMemoryHandles);
+            std::vector<nsCString> sharedMemoryHandles,
+            const nsACString& aTaskbarTabId, const nsACString& aURL);
   void CleanUp() override;
 
  private:

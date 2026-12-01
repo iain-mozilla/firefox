@@ -20,6 +20,8 @@
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>MozPWAURL</key>
+	<string>https://squoosh.app/?utm_medium=PWA&amp;utm_source=launcher</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>10.14</string>
 	<key>NSPrincipalClass</key>

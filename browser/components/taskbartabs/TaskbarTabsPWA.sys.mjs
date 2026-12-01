@@ -24,35 +24,69 @@ export class TaskbarTabsPWA {
   QueryInterface = ChromeUtils.generateQI(["nsIObserver"]);
 
   /**
-   * @param {nsISupportsPRUint32} aSubject - The connection ID of the PWA
-   * process, which window features refer to as `remoteid`.
+   * @param {nsIPropertyBag2} aSubject - Describes the PWA process:
+   * `remoteId`, its connection ID, which window features refer to;
+   * `taskbarTabId`, the ID of the Taskbar Tab it shows, or empty; and `url`,
+   * the URL of the web app it shows, or empty.
    * @param {string} aTopic - "pwa-connected".
-   * @param {string} aData - The ID of the Taskbar Tab that the PWA process
-   * displays.
    */
-  observe(aSubject, aTopic, aData) {
+  observe(aSubject, aTopic) {
     if (aTopic !== "pwa-connected") {
       return;
     }
-    let remoteId = aSubject.QueryInterface(Ci.nsISupportsPRUint32).data;
-    openWindowForPWA(aData, remoteId).catch(e =>
-      lazy.logConsole.error(`Failed to open a window for PWA ${aData}:`, e)
+    let details = aSubject.QueryInterface(Ci.nsIPropertyBag2);
+    let remoteId = details.getPropertyAsUint32("remoteId");
+    let taskbarTabId = details.getPropertyAsACString("taskbarTabId");
+    let url = details.getPropertyAsAUTF8String("url");
+    openWindowForPWA(taskbarTabId, url, remoteId).catch(e =>
+      lazy.logConsole.error(
+        `Failed to open a window for PWA ${taskbarTabId || url}:`,
+        e
+      )
     );
   }
 }
 
-async function openWindowForPWA(aTaskbarTabId, aRemoteId) {
-  let taskbarTab = aTaskbarTabId
-    ? await lazy.TaskbarTabs.getTaskbarTab(aTaskbarTabId)
-    : null;
+/**
+ * Finds the Taskbar Tab for a PWA process, by its ID or else by its URL. A URL
+ * that no Taskbar Tab covers gets a new one, starting at that URL.
+ *
+ * @param {string} aTaskbarTabId - The Taskbar Tab ID, or empty.
+ * @param {string} aUrl - The web app's URL, or empty.
+ * @returns {Promise<?TaskbarTab>} The Taskbar Tab, or null without an ID or
+ * URL to go on.
+ */
+async function findTaskbarTabForPWA(aTaskbarTabId, aUrl) {
+  if (aTaskbarTabId) {
+    let taskbarTab = await lazy.TaskbarTabs.getTaskbarTab(aTaskbarTabId);
+    if (taskbarTab) {
+      return taskbarTab;
+    }
+  }
+  if (!aUrl) {
+    return null;
+  }
+
+  let uri = Services.io.newURI(aUrl);
+  if (!uri.schemeIs("https") && !uri.schemeIs("http")) {
+    throw new Error(`PWA URL "${aUrl}" isn't http or https.`);
+  }
+  let { taskbarTab } = await lazy.TaskbarTabs.findOrCreateTaskbarTab(uri, 0, {
+    manifest: { start_url: aUrl },
+  });
+  return taskbarTab;
+}
+
+async function openWindowForPWA(aTaskbarTabId, aUrl, aRemoteId) {
+  let taskbarTab = await findTaskbarTabForPWA(aTaskbarTabId, aUrl);
   if (taskbarTab) {
     return lazy.TaskbarTabs.openWindow(taskbarTab, aRemoteId);
   }
 
-  // Without a Taskbar Tab, show a regular browser window so that the PWA
+  // With nothing to go on, show a regular browser window so that the PWA
   // process can still be tried out.
   lazy.logConsole.warn(
-    `No Taskbar Tab with ID "${aTaskbarTabId}", opening a browser window.`
+    "PWA has no Taskbar Tab or URL, opening a browser window."
   );
   return lazy.BrowserWindowTracker.promiseOpenWindow({
     features: `remoteid=${aRemoteId}`,

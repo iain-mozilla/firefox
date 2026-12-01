@@ -76,13 +76,17 @@ int main(int argc, char* argv[]) {
 
   gBootstrap = bootstrapResult.unwrap();
 
-  // The Taskbar Tab to show, and the profile it belongs to: -taskbar-tab <id>
-  // and -profile <path>, or MozTaskbarTabID and MozProfilePath in Info.plist
-  // for a bundle made for one Taskbar Tab.
+  // The web app to show, and the profile it belongs to. Each comes from the
+  // command line or else the bundle's Info.plist: -taskbar-tab <id> or
+  // MozTaskbarTabID, -url <url> or MozPWAURL, and -profile <path> or
+  // MozProfilePath. Firefox finds the Taskbar Tab by ID, then by URL, and
+  // creates one for a URL without one.
   NSBundle* bundle = [NSBundle mainBundle];
   NSString* taskbarTabId =
       ArgumentValue(argc, argv, "-taskbar-tab")
           ?: [bundle objectForInfoDictionaryKey:@"MozTaskbarTabID"];
+  NSString* url = ArgumentValue(argc, argv, "-url")
+                      ?: [bundle objectForInfoDictionaryKey:@"MozPWAURL"];
   NSString* profilePath =
       ArgumentValue(argc, argv, "-profile")
           ?: [bundle objectForInfoDictionaryKey:@"MozProfilePath"];
@@ -100,6 +104,7 @@ int main(int argc, char* argv[]) {
   }
 
   const char* id = taskbarTabId ? [taskbarTabId UTF8String] : "";
-  nsresult rv = gBootstrap->XRE_InitPWAProcess(id, argc, argv);
+  const char* urlCStr = url ? [url UTF8String] : "";
+  nsresult rv = gBootstrap->XRE_InitPWAProcess(id, urlCStr, argc, argv);
   return NS_SUCCEEDED(rv) ? 0 : 1;
 }

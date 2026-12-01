@@ -606,7 +606,8 @@ nsresult XRE_InitChildProcess(int aArgc, char* aArgv[],
 
 
 #ifdef XP_MACOSX
-nsresult XRE_InitPWAProcess(const char *uuid, int aArgc, char * aArgv[]) {
+nsresult XRE_InitPWAProcess(const char* uuid, const char* aURL, int aArgc,
+                            char* aArgv[]) {
   printf("*** XRE_InitPWAProcess\n");
 
   // Set up the main thread.
@@ -816,7 +817,8 @@ nsresult XRE_InitPWAProcess(const char *uuid, int aArgc, char * aArgv[]) {
                                                 parentPID, messageChannelId);
 
     fprintf(stderr, "*** Created process\n");
-    if (!process->Init(parentBuildId.get(), std::move(sharedMemoryHandles))) {
+    if (!process->Init(parentBuildId.get(), std::move(sharedMemoryHandles),
+                       nsDependentCString(uuid), nsDependentCString(aURL))) {
       return NS_ERROR_FAILURE;
     }
 

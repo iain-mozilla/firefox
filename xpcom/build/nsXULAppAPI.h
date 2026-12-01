@@ -259,7 +259,10 @@ void XRE_SetAndroidChildFds(JNIEnv* env, jintArray fds);
 nsresult XRE_InitChildProcess(int aArgc, char* aArgv[],
                               const XREChildData* aChildData);
 
-nsresult XRE_InitPWAProcess(const char* uuid, int argc, char* argv[]);
+// uuid is the ID of the Taskbar Tab to show and aURL its URL; either may be
+// empty.
+nsresult XRE_InitPWAProcess(const char* uuid, const char* aURL, int argc,
+                            char* argv[]);
 
 /**
  * Return the GeckoProcessType of the current process.

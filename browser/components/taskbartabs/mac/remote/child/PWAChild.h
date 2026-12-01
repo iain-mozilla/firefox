@@ -30,7 +30,8 @@ class PWAChild : public PPWAChild {
   explicit PWAChild(ProcessId aProcessId);
   bool Init(const char* aParentBuildID,
             std::vector<nsCString> sharedMemoryHandles,
-            mozilla::ipc::UntypedEndpoint&& aEndpoint);
+            mozilla::ipc::UntypedEndpoint&& aEndpoint,
+            const nsACString& aTaskbarTabId, const nsACString& aURL);
 
   void ActorDestroy(ActorDestroyReason aWhy) override;
 

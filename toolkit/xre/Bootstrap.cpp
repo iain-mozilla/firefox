@@ -60,8 +60,9 @@ class BootstrapImpl final : public Bootstrap {
   }
 
 #ifdef XP_MACOSX
-  virtual nsresult XRE_InitPWAProcess(const char* uuid, int argc, char* argv[]) override {
-    return ::XRE_InitPWAProcess(uuid, argc, argv);
+  virtual nsresult XRE_InitPWAProcess(const char* uuid, const char* aURL,
+                                      int argc, char* argv[]) override {
+    return ::XRE_InitPWAProcess(uuid, aURL, argc, argv);
   }
   virtual int do_main(int argc, char* argv[], char* envp[]) override {
     BootstrapConfig config;

@@ -10,6 +10,7 @@
 #include "nsComponentManagerUtils.h"
 #include "nsIMutableArray.h"
 #include "nsIObserver.h"
+#include "nsIWritablePropertyBag2.h"
 #include "nsISupportsPrimitives.h"
 #include "nsIWindowWatcher.h"
 #include "nsPrintfCString.h"
@@ -18,9 +19,8 @@
 
 namespace mozilla::pwa {
 
-PWAParent::PWAParent(PWAProcessHost* aHost, uint32_t aRemoteId,
-                     const nsACString& aPWAId)
-    : mHost(aHost), mRemoteId(aRemoteId), mPWAId(aPWAId) {}
+PWAParent::PWAParent(PWAProcessHost* aHost, uint32_t aRemoteId)
+    : mHost(aHost), mRemoteId(aRemoteId) {}
 
 PWAParent::~PWAParent() = default;
 
@@ -28,15 +28,17 @@ void PWAParent::ActorDestroy(ActorDestroyReason aWhy) {
   mHost->OnPWADestroyed();
 }
 
-ipc::IPCResult PWAParent::RecvChildConnected() {
+ipc::IPCResult PWAParent::RecvChildConnected(const nsCString& aTaskbarTabId,
+                                             const nsCString& aURL) {
   nsCOMPtr<nsIObserver> taskbarTabs =
       do_GetService("@mozilla.org/browser/taskbar-tabs-pwa;1");
-  nsCOMPtr<nsISupportsPRUint32> remoteId =
-      do_CreateInstance(NS_SUPPORTS_PRUINT32_CONTRACTID);
-  if (taskbarTabs && remoteId) {
-    remoteId->SetData(mRemoteId);
-    taskbarTabs->Observe(remoteId, "pwa-connected",
-                         NS_ConvertUTF8toUTF16(mPWAId).get());
+  nsCOMPtr<nsIWritablePropertyBag2> details =
+      do_CreateInstance("@mozilla.org/hash-property-bag;1");
+  if (taskbarTabs && details) {
+    details->SetPropertyAsUint32(u"remoteId"_ns, mRemoteId);
+    details->SetPropertyAsACString(u"taskbarTabId"_ns, aTaskbarTabId);
+    details->SetPropertyAsAUTF8String(u"url"_ns, aURL);
+    taskbarTabs->Observe(details, "pwa-connected", nullptr);
     return IPC_OK();
   }
 

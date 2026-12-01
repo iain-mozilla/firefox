@@ -26,7 +26,8 @@ static void handleToArgv(char* str, const char** name, const char** handle) {
 const char* handleArgv[5];
 bool PWAChild::Init(const char* parentBuildID,
                     std::vector<nsCString> sharedMemoryHandles,
-                    mozilla::ipc::UntypedEndpoint&& aEndPoint) {
+                    mozilla::ipc::UntypedEndpoint&& aEndPoint,
+                    const nsACString& aTaskbarTabId, const nsACString& aURL) {
   for (auto handle : sharedMemoryHandles) {
     printf("handle: %s\n", handle.get());
   }
@@ -84,7 +85,7 @@ bool PWAChild::Init(const char* parentBuildID,
   }
 
   printf("Sending hello\n");
-  if (!SendChildConnected()) {
+  if (!SendChildConnected(aTaskbarTabId, aURL)) {
     printf("Failed to send ChildConnected\n");
     return false;
   }

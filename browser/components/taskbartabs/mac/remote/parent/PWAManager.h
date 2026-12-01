@@ -41,7 +41,6 @@ class PWAProcessHost final : public mozilla::ipc::GeckoChildProcessHost {
   // ipc::ReadOnlySharedMemoryHandle handle);
 
   uint32_t mRemoteId;
-  nsCString mPWAId;
   RefPtr<ProcessConnectionPromise> mConnectionPromise;
   int mChildConnection;
   IPC::Channel::ChannelHandle mClientHandle;
