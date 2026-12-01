@@ -67,6 +67,9 @@ class PWAManager final : public nsIObserver {
   PWAManager();
 
   RefPtr<PWAParent> GetPWA(uint32_t remoteId);
+  // Quits Firefox soon after the last PWA disconnects, unless the user has
+  // opened Firefox in the meantime.
+  void PWADisconnected();
 
  private:
   ~PWAManager();
@@ -74,6 +77,8 @@ class PWAManager final : public nsIObserver {
   void StartListen();
   void Listen();
   void Accept(int aChildConnection);
+  bool HasConnectedPWAs() const;
+  void QuitIfUnused();
 
   uint32_t mLastId;
   std::atomic<int> mListenerSocket;

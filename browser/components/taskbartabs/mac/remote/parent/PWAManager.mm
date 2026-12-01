@@ -14,6 +14,7 @@
 #include "chrome/common/chrome_switches.h"
 #include "chrome/common/process_watcher.h"
 #include "chrome/common/mach_ipc_mac.h"
+#include "mozilla/Components.h"
 #include "mozilla/MozPromise.h"
 #include "mozilla/TextUtils.h"
 #include "mozilla/Services.h"
@@ -22,9 +23,11 @@
 #include "nsIThread.h"
 #include "nsThreadUtils.h"
 #include "nsIWidget.h"
+#include "nsIAppStartup.h"
 #include "nsIObserverService.h"
 #include "nsCRT.h"
 
+#import <AppKit/AppKit.h>
 #include <mach/message.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -35,8 +38,6 @@ using namespace mozilla;
 
 namespace mozilla {
 namespace pwa {
-
-void PWAProcessHost::OnPWADestroyed() { mPWAParent = nullptr; }
 
 void PWAProcessHost::InitAfterConnect(bool aSucceeded) {
   MOZ_ASSERT(NS_IsMainThread());
@@ -275,6 +276,17 @@ RefPtr<ProcessConnectionPromise> PWAProcessHost::InitializeChannel() {
 
 RefPtr<PWAManager> sManager;
 
+// How long Firefox waits after its last PWA goes before quitting, if the PWA
+// started it. Relaunching a PWA within this time is quick.
+static constexpr uint32_t kQuitWhenUnusedDelayMs = 10000;
+
+void PWAProcessHost::OnPWADestroyed() {
+  mPWAParent = nullptr;
+  if (sManager) {
+    sManager->PWADisconnected();
+  }
+}
+
 NS_IMPL_ISUPPORTS(PWAManager, nsIObserver)
 
 PWAManager::PWAManager() : mLastId(0) {
@@ -380,6 +392,37 @@ void PWAManager::Accept(int aChildConnection) {
       [host](const ProcessConnectionPromise::ResolveOrRejectValue& aResult) {
         host->InitAfterConnect(aResult.IsResolve() && aResult.ResolveValue());
       });
+}
+
+bool PWAManager::HasConnectedPWAs() const {
+  for (PWAProcessHost* host : mHosts) {
+    if (host->GetPWA()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void PWAManager::PWADisconnected() {
+  if (HasConnectedPWAs()) {
+    return;
+  }
+  NS_DelayedDispatchToCurrentThread(
+      NewRunnableMethod("PWAManager::QuitIfUnused", this,
+                        &PWAManager::QuitIfUnused),
+      kQuitWhenUnusedDelayMs);
+}
+
+void PWAManager::QuitIfUnused() {
+  // Firefox becomes a regular app, with a Dock icon, when it shows one of its
+  // own windows. Until then it's only running for PWAs.
+  if (HasConnectedPWAs() ||
+      NSApp.activationPolicy == NSApplicationActivationPolicyRegular) {
+    return;
+  }
+  if (nsCOMPtr<nsIAppStartup> appStartup = components::AppStartup::Service()) {
+    (void)appStartup->Quit(nsIAppStartup::eAttemptQuit, 0);
+  }
 }
 
 RefPtr<PWAParent> PWAManager::GetPWA(uint32_t remoteId) {

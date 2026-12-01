@@ -739,6 +739,12 @@ class nsIWidget : public nsSupportsWeakReference {
   virtual bool IsVisible() const = 0;
 
   /**
+   * Returns whether another process, such as a macOS PWA app, displays this
+   * window.
+   */
+  virtual bool IsShownInAnotherProcess() const { return false; }
+
+  /**
    * Perform platform-dependent sanity check on a potential window position.
    * This is guaranteed to work only for top-level windows.
    */

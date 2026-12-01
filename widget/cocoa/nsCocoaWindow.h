@@ -511,6 +511,10 @@ class nsCocoaWindow final : public nsIWidget,
   NSWindow* GetCocoaWindow() { return [[mWindow retain] autorelease]; }
 
   bool IsRemote() const { return !!mRemoteBridge; }
+  // Unlike IsRemote(), stays true after the PWA process has gone.
+  bool IsShownInAnotherProcess() const override {
+    return mWindow && mWindow.isRemote;
+  }
   CALayer* RemoteRootLayer() const { return mRemoteRootLayer; }
   void RemoteOrderRequested(bool aShow, bool aActivate);
 

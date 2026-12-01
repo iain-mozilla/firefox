@@ -44,6 +44,13 @@ nsresult GetNativeWindowPointerFromDOMWindow(mozIDOMWindowProxy* a_window,
   return NS_OK;
 }
 
+// A PWA process displays this window, so it isn't one of Firefox's own.
+static bool IsShownInAnotherProcess(mozIDOMWindowProxy* aWindow) {
+  nsCOMPtr<nsIWidget> widget =
+      WidgetUtils::DOMWindowToWidget(nsPIDOMWindowOuter::From(aWindow));
+  return widget && widget->IsShownInAnotherProcess();
+}
+
 class nsNativeAppSupportCocoa : public nsNativeAppSupportBase {
  public:
   nsNativeAppSupportCocoa() : mCanShowUI(false) {}
@@ -106,14 +113,14 @@ nsNativeAppSupportCocoa::ReOpen() {
       nsCOMPtr<nsISupports> nextWindow = nullptr;
       windowList->GetNext(getter_AddRefs(nextWindow));
       nsCOMPtr<nsIBaseWindow> baseWindow(do_QueryInterface(nextWindow));
-      if (!baseWindow) {
+      nsCOMPtr<nsIWidget> widget =
+          baseWindow ? baseWindow->GetMainWidget() : nullptr;
+      if (!baseWindow || (widget && widget->IsShownInAnotherProcess())) {
         windowList->HasMoreElements(&more);
         continue;
-      } else {
-        haveOpenWindows = true;
       }
+      haveOpenWindows = true;
 
-      nsCOMPtr<nsIWidget> widget = baseWindow->GetMainWidget();
       if (!widget || !widget->IsVisible()) {
         windowList->HasMoreElements(&more);
         continue;
@@ -131,10 +138,16 @@ nsNativeAppSupportCocoa::ReOpen() {
       // Prioritize browser windows for deminiaturization
       nsCOMPtr<mozIDOMWindowProxy> mru;
       wm->GetMostRecentBrowserWindow(getter_AddRefs(mru));
+      if (mru && IsShownInAnotherProcess(mru)) {
+        mru = nullptr;
+      }
 
       // Failing that, deminiaturize the most recently used window
       if (!mru) {
         wm->GetMostRecentWindow(nullptr, getter_AddRefs(mru));
+        if (mru && IsShownInAnotherProcess(mru)) {
+          mru = nullptr;
+        }
       }
 
       if (mru) {

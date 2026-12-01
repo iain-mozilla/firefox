@@ -633,22 +633,36 @@ nsresult XRE_InitPWAProcess(const char *uuid, int aArgc, char * aArgv[]) {
     return NS_ERROR_FAILURE;
   }
 
-  printf("**** Open socket\n");
-  int parentConnection = socket(AF_UNIX, SOCK_STREAM, 0);
-  if (parentConnection == -1) {
-    perror("Creating socket");
-    return NS_ERROR_FAILURE;
-  }
-
   sockaddr_un addr;
   memset(&addr, 0, sizeof(struct sockaddr_un));
   addr.sun_family = AF_UNIX;
   strncpy(addr.sun_path, mozilla::pwa::PWAConnectionUtils::SocketPath().get(),
           sizeof(addr.sun_path) - 1);
 
-  if (connect(parentConnection, (const struct sockaddr *)&addr, sizeof(sockaddr_un)) == -1) {
-    perror("Connecting");
-    return NS_ERROR_FAILURE;
+  // Firefox may still be starting, for example if the PWA app just launched
+  // it, so keep trying for a while.
+  constexpr int kConnectAttempts = 240;
+  constexpr useconds_t kConnectRetryDelayUs = 250 * 1000;
+  int parentConnection = -1;
+  for (int attempt = 1;; attempt++) {
+    parentConnection = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (parentConnection == -1) {
+      perror("Creating socket");
+      return NS_ERROR_FAILURE;
+    }
+    if (connect(parentConnection, (const struct sockaddr*)&addr,
+                sizeof(sockaddr_un)) == 0) {
+      break;
+    }
+    int error = errno;
+    close(parentConnection);
+    if ((error != ECONNREFUSED && error != ENOENT) ||
+        attempt == kConnectAttempts) {
+      errno = error;
+      perror("Connecting");
+      return NS_ERROR_FAILURE;
+    }
+    usleep(kConnectRetryDelayUs);
   }
 
   // Need to send uuid and child (this process) pid to begin the connection

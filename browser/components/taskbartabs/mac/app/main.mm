@@ -10,12 +10,59 @@ using namespace mozilla;
 
 Bootstrap::UniquePtr gBootstrap;
 
+// Returns the value after aFlag on the command line, or nil.
+static NSString* ArgumentValue(int argc, char* argv[], const char* aFlag) {
+  for (int i = 1; i + 1 < argc; i++) {
+    if (strcmp(argv[i], aFlag) == 0) {
+      return [NSString stringWithUTF8String:argv[i + 1]];
+    }
+  }
+  return nil;
+}
+
+// Starts Firefox without a window, Dock icon or menu bar. It becomes visible
+// when the user opens it.
+static void LaunchFirefoxInBackground(NSURL* aAppURL, NSString* aProfilePath) {
+  NSMutableArray<NSString*>* arguments =
+      [NSMutableArray arrayWithObject:@"-silentmode"];
+  if (aProfilePath) {
+    [arguments addObjectsFromArray:@[ @"-profile", aProfilePath ]];
+  }
+
+  NSMutableDictionary<NSString*, NSString*>* environment =
+      [NSMutableDictionary dictionary];
+  NSDictionary<NSString*, NSString*>* ourEnvironment =
+      NSProcessInfo.processInfo.environment;
+  for (NSString* name in @[ @"MOZ_LOG", @"MOZ_LOG_FILE" ]) {
+    if (NSString* value = ourEnvironment[name]) {
+      environment[name] = value;
+    }
+  }
+
+  NSWorkspaceOpenConfiguration* configuration =
+      [NSWorkspaceOpenConfiguration configuration];
+  configuration.arguments = arguments;
+  configuration.environment = environment;
+  configuration.activates = NO;
+  configuration.addsToRecentItems = NO;
+  configuration.promptsUserIfNeeded = NO;
+  [NSWorkspace.sharedWorkspace
+      openApplicationAtURL:aAppURL
+             configuration:configuration
+         completionHandler:^(NSRunningApplication* aApp, NSError* aError) {
+           if (aError) {
+             NSLog(@"Couldn't launch Firefox: %@", aError);
+           }
+         }];
+}
+
 int main(int argc, char* argv[]) {
   NSString* bundlePath = [[[NSBundle mainBundle] bundleURL] path];
   NSString* parentPath = [bundlePath stringByDeletingLastPathComponent];
+  NSString* firefoxAppPath =
+      [parentPath stringByAppendingPathComponent:@"NightlyDebug.app"];
   NSString* firefoxPath =
-      [parentPath stringByAppendingPathComponent:
-                      @"NightlyDebug.app/Contents/MacOS/firefox"];
+      [firefoxAppPath stringByAppendingPathComponent:@"Contents/MacOS/firefox"];
 
   const char* firefoxCStr =
       [firefoxPath cStringUsingEncoding:NSASCIIStringEncoding];
@@ -29,15 +76,29 @@ int main(int argc, char* argv[]) {
 
   gBootstrap = bootstrapResult.unwrap();
 
-  // The Taskbar Tab to show: -taskbar-tab <id>, or MozTaskbarTabID in
-  // Info.plist for a bundle made for one Taskbar Tab.
+  // The Taskbar Tab to show, and the profile it belongs to: -taskbar-tab <id>
+  // and -profile <path>, or MozTaskbarTabID and MozProfilePath in Info.plist
+  // for a bundle made for one Taskbar Tab.
+  NSBundle* bundle = [NSBundle mainBundle];
   NSString* taskbarTabId =
-      [[NSBundle mainBundle] objectForInfoDictionaryKey:@"MozTaskbarTabID"];
-  for (int i = 1; i + 1 < argc; i++) {
-    if (strcmp(argv[i], "-taskbar-tab") == 0) {
-      taskbarTabId = [NSString stringWithUTF8String:argv[i + 1]];
-    }
+      ArgumentValue(argc, argv, "-taskbar-tab")
+          ?: [bundle objectForInfoDictionaryKey:@"MozTaskbarTabID"];
+  NSString* profilePath =
+      ArgumentValue(argc, argv, "-profile")
+          ?: [bundle objectForInfoDictionaryKey:@"MozProfilePath"];
+
+  // Opening Firefox while it's running would show a browser window, so only
+  // launch it if it isn't. XRE_InitPWAProcess waits for it to start.
+  NSURL* firefoxAppURL = [NSURL fileURLWithPath:firefoxAppPath];
+  NSString* firefoxBundleId =
+      [NSBundle bundleWithURL:firefoxAppURL].bundleIdentifier;
+  if (firefoxBundleId &&
+      ![NSRunningApplication
+           runningApplicationsWithBundleIdentifier:firefoxBundleId]
+           .count) {
+    LaunchFirefoxInBackground(firefoxAppURL, profilePath);
   }
+
   const char* id = taskbarTabId ? [taskbarTabId UTF8String] : "";
   nsresult rv = gBootstrap->XRE_InitPWAProcess(id, argc, argv);
   return NS_SUCCEEDED(rv) ? 0 : 1;

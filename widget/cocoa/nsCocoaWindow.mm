@@ -5796,8 +5796,10 @@ void nsCocoaWindow::Show(bool aState) {
   if (aState && !mBounds.IsEmpty()) {
     // If we had set the activationPolicy to accessory, then right now we won't
     // have a dock icon. Make sure that we undo that and show a dock icon now
-    // that we're going to show a window.
-    if (NSApp.activationPolicy != NSApplicationActivationPolicyRegular) {
+    // that we're going to show a window. A window that another process shows
+    // doesn't count: it has its own app.
+    if (NSApp.activationPolicy != NSApplicationActivationPolicyRegular &&
+        !mWindow.isRemote) {
       NSApp.activationPolicy = NSApplicationActivationPolicyRegular;
       PR_SetEnv("MOZ_APP_NO_DOCK=");
     }
