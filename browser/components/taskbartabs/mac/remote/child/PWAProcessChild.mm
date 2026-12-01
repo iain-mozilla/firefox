@@ -12,26 +12,21 @@ namespace pwa {
 PWAProcessChild::PWAProcessChild(IPC::Channel::ChannelHandle aClientHandle,
                                  ProcessId aParentPid,
                                  const nsID& aMessageChannelId)
-      : ProcessChild(std::move(aClientHandle), aParentPid, aMessageChannelId) {
+    : ProcessChild(std::move(aClientHandle), aParentPid, aMessageChannelId) {
   printf("*** PWAProcessChild started.\n");
   mChild = new PWAChild(aParentPid);
 }
 
-bool
-PWAProcessChild::Init(int aArgc, char* aArgv[]) {
-  return true;
-}
+bool PWAProcessChild::Init(int aArgc, char* aArgv[]) { return true; }
 
-bool
-PWAProcessChild::Init(const char* parentBuildId,
-                      std::vector<nsCString> sharedMemoryHandles) {
+bool PWAProcessChild::Init(const char* parentBuildId,
+                           std::vector<nsCString> sharedMemoryHandles) {
   printf("*** PWAProcessChild Init\n");
   return mChild->Init(parentBuildId, std::move(sharedMemoryHandles),
                       TakeInitialEndpoint());
 }
 
-void
-PWAProcessChild::CleanUp() {}
+void PWAProcessChild::CleanUp() {}
 
-} // namespace pwa
-} // namespace mozilla
+}  // namespace pwa
+}  // namespace mozilla

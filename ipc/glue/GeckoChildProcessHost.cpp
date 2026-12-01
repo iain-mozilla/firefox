@@ -1066,9 +1066,8 @@ bool GeckoChildProcessHost::InitializeChannel(
 bool GeckoChildProcessHost::InitializeChannelWithHandle(
     IPC::Channel::ChannelHandle* aClientHandle) {
   mNodeController = NodeController::GetSingleton();
-  if (!mNodeController->InviteChildProcessWithHandle(this, aClientHandle,
-                                                    &mInitialPort,
-                                                    getter_AddRefs(mNodeChannel))) {
+  if (!mNodeController->InviteChildProcessWithHandle(
+          aClientHandle, &mInitialPort, getter_AddRefs(mNodeChannel))) {
     return false;
   }
 

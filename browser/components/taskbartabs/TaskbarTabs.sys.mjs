@@ -279,11 +279,11 @@ export const TaskbarTabs = new (class {
     TaskbarTabsPin.unpinTaskbarTab(taskbarTab);
   }
 
-  async openWindow(aTaskbarTab) {
+  async openWindow(aTaskbarTab, aRemoteId = 0) {
     await this.#ready;
 
     let icon = await loadSavedTaskbarTabIcon(aTaskbarTab.id);
-    return this.#windowManager.openWindow(aTaskbarTab, icon);
+    return this.#windowManager.openWindow(aTaskbarTab, icon, aRemoteId);
   }
 
   async replaceTabWithWindow(aTaskbarTab, aTab) {
@@ -383,13 +383,14 @@ async function fetchIconForTaskbarTab(aTaskbarTab, aDetails) {
  * @returns {imgIContainer} The icon saved on disk.
  */
 async function loadSavedTaskbarTabIcon(aTaskbarTabId) {
-  let iconPath = TaskbarTabsUtils.getTaskbarTabsFolder();
-  iconPath.append("icons");
-  iconPath.append(
-    aTaskbarTabId + "." + lazy.ShellService.shortcutIconType.extension
-  );
-
   try {
+    // shortcutIconType throws on platforms without shortcut icons.
+    let iconPath = TaskbarTabsUtils.getTaskbarTabsFolder();
+    iconPath.append("icons");
+    iconPath.append(
+      aTaskbarTabId + "." + lazy.ShellService.shortcutIconType.extension
+    );
+
     return await TaskbarTabsUtils._remoteDecodeImageFromFile(
       iconPath,
       256,

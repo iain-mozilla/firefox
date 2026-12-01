@@ -11,15 +11,12 @@
 #include "nsDebugImpl.h"
 #include "mozilla/ipc/Endpoint.h"
 
-using mozilla::widget::BorderStyle;
-
 namespace mozilla {
 namespace pwa {
 
 PWAChild::PWAChild(ProcessId aProcessId) : mParentPid(aProcessId) {}
 
-static void
-handleToArgv(char* str, const char** name, const char** handle) {
+static void handleToArgv(char* str, const char** name, const char** handle) {
   char* colon = strchr(str, ':');
   *colon = '\0';
   *name = str;
@@ -75,7 +72,7 @@ bool PWAChild::Init(const char* parentBuildID,
   // Require that our code came from the same build as the main process
   if (channel && !channel->SendBuildIDsMatchMessage(parentBuildID)) {
     NS_WARNING("Failed to send BuildID message of BuildID for PWA "
-    "process does not match parent process.");
+               "process does not match parent process.");
     mozilla::ipc::ProcessChild::QuickExit();
   }
 
@@ -107,18 +104,28 @@ PWAChild::~PWAChild() {
 }
 
 mozilla::ipc::IPCResult PWAChild::RecvCreatePWAWindow(
-    Endpoint<PPWAWindowChild>&& aEndPoint, DesktopIntRect aOuterBounds,
-    LayoutDeviceIntRect aInnerBounds, BorderStyle aBorderStyle) {
-  printf("RecvCreatePWAWindowChild\n");
-
-  mPWAWindowChild = new PWAWindowChild(aOuterBounds, aInnerBounds, aBorderStyle);
-
-  printf("Binding on %d, %d\n", base::GetCurrentProcId(), XRE_GetChildID());
-  DebugOnly<bool> ok = aEndPoint.Bind(mPWAWindowChild);
-  MOZ_ASSERT(ok);
-
+    Endpoint<PPWAWindowChild>&& aEndpoint, const DesktopIntRect& aFrame,
+    const widget::RemoteWindowStyle& aStyle, const uint32_t& aLayerContextId) {
+  RefPtr<PWAWindowChild> window =
+      new PWAWindowChild(this, aFrame, aStyle, aLayerContextId);
+  if (!aEndpoint.Bind(window)) {
+    return IPC_FAIL(this, "Failed to bind PPWAWindow");
+  }
+  mWindows.AppendElement(std::move(window));
   return IPC_OK();
 }
 
-} // namespace pwa
-} // namespace mozilla
+void PWAChild::WindowDestroyed(PWAWindowChild* aWindow) {
+  mWindows.RemoveElement(aWindow);
+  if (mWindows.IsEmpty()) {
+    // A PWA has nothing to show without a window.
+    mozilla::ipc::ProcessChild::QuickExit();
+  }
+}
+
+void PWAChild::ActorDestroy(ActorDestroyReason aWhy) {
+  mozilla::ipc::ProcessChild::QuickExit();
+}
+
+}  // namespace pwa
+}  // namespace mozilla

@@ -84,6 +84,7 @@
 #ifdef XP_MACOSX
 // #  include "../../browser/components/taskbartabs/mac/remote/child/PWARuntime.h"
 #  include "mozilla/pwa/PWAChild.h"
+#  include "mozilla/pwa/PWAConnectionUtils.h"
 #  include "mozilla/pwa/PWAProcessChild.h"
 #endif
 
@@ -642,7 +643,7 @@ nsresult XRE_InitPWAProcess(const char *uuid, int aArgc, char * aArgv[]) {
   sockaddr_un addr;
   memset(&addr, 0, sizeof(struct sockaddr_un));
   addr.sun_family = AF_UNIX;
-  strncpy(addr.sun_path, "/Users/iholmes/Library/Caches/Firefox/pwa.sock",
+  strncpy(addr.sun_path, mozilla::pwa::PWAConnectionUtils::SocketPath().get(),
           sizeof(addr.sun_path) - 1);
 
   if (connect(parentConnection, (const struct sockaddr *)&addr, sizeof(sockaddr_un)) == -1) {

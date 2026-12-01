@@ -5,34 +5,30 @@
 include CrashReporterInitArgs;
 include protocol PPWAWindow;
 
-using BorderStyle from "PWATraits.h";
+include "mozilla/GfxMessageUtils.h";
+
 using mozilla::DesktopIntRect from "Units.h";
-using mozilla::LayoutDeviceIntRect from "Units.h";
+using mozilla::widget::RemoteWindowStyle from "mozilla/pwa/PWATraits.h";
 
 namespace mozilla {
 namespace pwa {
 
-// Top-level actor that represents the PWA process type in the main process.
-// The main process will be the Parent and the PWA process will be the Child.
-// This actor technically governs the lifecycle of the new process but that
-// process should really considered to be owned by the main or content process
-// connected with PPWAWindow.
+// Top-level actor between the main process (parent) and a PWA process
+// (child). Windows are bridged separately through PPWAWindow so that another
+// process could display into them later.
 [NeedsOtherPid, ChildProc=PWA]
 async protocol PPWA {
-  // manages PPWAWindow;
-
 parent:
   async InitCrashReporter(CrashReporterInitArgs aInitArgs);
 
   async ChildConnected();
 
 child:
-  // Create PPWAWindowChild actor.  The main process directs the other endpoint
-  // to the intended parent process (main or content).
+  // Creates a native window showing the CAContext aLayerContextId.
   async CreatePWAWindow(Endpoint<PPWAWindowChild> aEndpoint,
-    DesktopIntRect outerBounds,
-    LayoutDeviceIntRect innerBounds,
-    BorderStyle borderStyle);
+                        DesktopIntRect aFrame,
+                        RemoteWindowStyle aStyle,
+                        uint32_t aLayerContextId);
 };
 
 } // namespace pwa

@@ -8,6 +8,7 @@
 #include "mozilla/pwa/PPWAChild.h"
 #include "mozilla/ipc/ProcessChild.h"
 #include "mozilla/UniquePtr.h"
+#include "nsTArray.h"
 
 namespace mozilla {
 namespace pwa {
@@ -15,13 +16,13 @@ namespace pwa {
 class PWAProcessChild;
 class PWAWindowChild;
 
-class PWAChild: public PPWAChild {
+class PWAChild : public PPWAChild {
   friend class PWAProcessChild;
 
  public:
   NS_INLINE_DECL_THREADSAFE_REFCOUNTING(PWAChild, override);
 
-  PWAChild();
+  void WindowDestroyed(PWAWindowChild* aWindow);
 
  private:
   friend class PPWAChild;
@@ -31,20 +32,19 @@ class PWAChild: public PPWAChild {
             std::vector<nsCString> sharedMemoryHandles,
             mozilla::ipc::UntypedEndpoint&& aEndpoint);
 
-  void ActorDestroy(ActorDestroyReason aWhy) override {
-    // mPWAWindowChild = nullptr;
-  }
+  void ActorDestroy(ActorDestroyReason aWhy) override;
 
-  mozilla::ipc::IPCResult RecvCreatePWAWindow(Endpoint<PPWAWindowChild>&& aEndpoint,
-    DesktopIntRect aOuterBounds, LayoutDeviceIntRect aInnerBounds, BorderStyle aBorderStyle);
+  mozilla::ipc::IPCResult RecvCreatePWAWindow(
+      Endpoint<PPWAWindowChild>&& aEndpoint, const DesktopIntRect& aFrame,
+      const widget::RemoteWindowStyle& aStyle, const uint32_t& aLayerContextId);
 
   ~PWAChild();
 
   ProcessId mParentPid;
-  RefPtr<PWAWindowChild> mPWAWindowChild;
+  nsTArray<RefPtr<PWAWindowChild>> mWindows;
 };
 
-} // namespace pwa
-} // namespace mozilla
+}  // namespace pwa
+}  // namespace mozilla
 
 #endif

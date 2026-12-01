@@ -701,30 +701,8 @@ nsresult nsWindowWatcher::OpenWindowInternal(
     featuresStr.SetIsVoid(true);
   }
 
-  // RefPtr<BrowsingContext> parentBC(
-      // parentOuterWin ? parentOuterWin->GetBrowsingContext() : nullptr);
-  // Call the chrome window to ask it if can supply a window to use
-  // TODO XXX
-
-  nsCOMPtr<mozIDOMWindowProxy> suppliedWindow;
-
-  // FIXME: Figure this out - nsIWebBrowserChrome3 was removed https://github.com/mozilla-firefox/firefox/commit/1f6f9b0d73d3155665d2ffd15ba5fc77e3d45207#diff-48bc3a05a65aa98bc812313047d7dd9f988cf21c19e4bd7fbc3b929cf7801f87
-  // nsCOMPtr<nsIWebBrowserChrome3> parentChrome(do_GetInterface(parentTreeOwner));
-  // if (parentChrome) {
-  //   rv = parentChrome->OnBeforeOpenWindow(aParent, uriToLoad, name, features, aArgv, aCalledFromJS, aIsPopupSpam, getter_AddRefs(suppliedWindow));
-  //   if (rv == NS_ERROR_ABORT) {
-  //     return NS_OK;
-  //   }
-  //   NS_ENSURE_SUCCESS(rv, rv);
-  // }
-
-  RefPtr<BrowsingContext> parentBC(nullptr);
-  if (suppliedWindow) {
-    parentBC = nsPIDOMWindowOuter::From(suppliedWindow)->GetBrowsingContext();
-  } else if (parentOuterWin) {
-    parentBC = parentOuterWin->GetBrowsingContext();
-  }
-
+  RefPtr<BrowsingContext> parentBC(
+      parentOuterWin ? parentOuterWin->GetBrowsingContext() : nullptr);
   nsCOMPtr<nsIDocShell> parentDocShell(parentBC ? parentBC->GetDocShell()
                                                 : nullptr);
   RefPtr<Document> parentDoc(parentOuterWin ? parentOuterWin->GetDoc()
@@ -801,7 +779,9 @@ nsresult nsWindowWatcher::OpenWindowInternal(
   SizeSpec sizeSpec =
       CalcSizeSpec(features, hasChromeParent, cssToDesktopScale);
   sizeSpec.ScaleBy(parentBC ? parentBC->FullZoom() : 1.0f);
-  uint32_t remoteId = GetRemoteId(features);
+  // Only privileged code may put a window in a PWA process.
+  uint32_t remoteId =
+      isCallerChrome && XRE_IsParentProcess() ? GetRemoteId(features) : 0;
 
   bool isPopupRequested = false;
 

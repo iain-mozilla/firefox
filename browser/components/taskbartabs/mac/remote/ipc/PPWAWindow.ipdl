@@ -2,33 +2,39 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-using mozilla::LayoutDeviceIntRect from "Units.h";
-using mozilla::DesktopIntRect from "Units.h";
+include "mozilla/GfxMessageUtils.h";
 
-include protocol PPWA;
-include protocol PPWAView;
+using mozilla::DesktopIntRect from "Units.h";
+using mozilla::LayoutDeviceIntRect from "Units.h";
+using mozilla::widget::RemoteWindowStyle from "mozilla/pwa/PWATraits.h";
 
 namespace mozilla {
 namespace pwa {
 
-// Top-level actor that represents the Demo process type in the content process.
-// The content process will be the Parent and the Demo process will be the Child.
+// A native window in the PWA process (child) that displays an nsCocoaWindow
+// of the main process (parent). All rects are window frames in desktop pixels.
 [ChildProc=PWA]
 async protocol PPWAWindow {
-  manages PPWAView;
-
 parent:
-  async UpdateState(DesktopIntRect outerBounds, LayoutDeviceIntRect innerBounds, bool visible);
+  async FrameChanged(DesktopIntRect aFrame);
+  async OcclusionChanged(bool aOccluded);
+  async KeyStateChanged(bool aIsKey);
   async RequestClose();
-  async Activated();
-  async Deactivated();
+  async LiveResizeChanged(bool aInLiveResize);
+  // aEventData is from CGEventCreateData. aWindowX and aWindowY are the event
+  // location relative to the bottom-left of the window.
+  async InputEvent(uint8_t[] aEventData, double aWindowX, double aWindowY);
+  async MouseExited();
 
 child:
-  async PPWAView(LayoutDeviceIntRect innerBounds, uint32_t layerContextId);
-  async __delete__();
-
-  async SetTitle(nsString title);
-  async Show(bool state);
+  async SetFrame(DesktopIntRect aFrame);
+  async SetStyle(RemoteWindowStyle aStyle);
+  async SetTitle(nsString aTitle);
+  async Show(bool aShow, bool aActivate);
+  // The parts of the window that drag it, in device pixels relative to the
+  // top-left of the content.
+  async SetDraggableRegion(LayoutDeviceIntRect[] aRects);
+  async SetCursor(uint32_t aCursor);
   async Destroy();
 };
 

@@ -16,22 +16,16 @@
 #include "mozilla/RefPtr.h"
 #include "mozilla/layers/NativeLayerRootRemoteMacChild.h"
 #include "mozilla/layers/NativeLayerRootRemoteMacParent.h"
+#include "mozilla/widget/RemoteCocoaWindow.h"
 #include "nsCocoaUtils.h"
 #include "nsIWidget.h"
 #include "nsTouchBar.h"
-
-#include "mozilla/pwa/PWAParent.h"
-#include "mozilla/pwa/PWAWindowParent.h"
 
 class nsCocoaWindow;
 class nsChildView;
 class nsMenuBarX;
 class nsMenuItemX;
 @class ChildView;
-
-using mozilla::pwa::PWAParent;
-using mozilla::pwa::PWAWindowParent;
-using mozilla::pwa::PWAViewParent;
 
 namespace mozilla {
 enum class NativeKeyBindingsType : uint8_t;
@@ -92,6 +86,15 @@ class TextInputHandler;
 - (void)removeTrackingArea;
 
 @property(nonatomic) BOOL isBeingShown;
+
+// Set when the window is displayed by another process through a
+// RemoteWindowBridge. The window is then never ordered on screen; ordering
+// requests are forwarded to the bridge, and the visibility, key and occlusion
+// getters report the state of the remote window instead.
+@property(nonatomic) BOOL isRemote;
+@property(nonatomic) BOOL remoteVisible;
+@property(nonatomic) BOOL remoteKey;
+@property(nonatomic) BOOL remoteOccluded;
 - (BOOL)isVisibleOrBeingShown;
 
 - (void)setIsAnimationSuppressed:(BOOL)aValue;
@@ -220,14 +223,15 @@ class TextInputHandler;
 - (void)windowMainStateChanged;
 @end
 
-class nsCocoaWindow final : public nsIWidget {
+class nsCocoaWindow final : public nsIWidget,
+                            public mozilla::widget::RemoteWindowHost {
  private:
   friend class nsChildView;
   typedef nsIWidget Inherited;
 
  public:
-  // nsCocoaWindow();
-  explicit nsCocoaWindow(RefPtr<PWAParent> aPWA);
+  explicit nsCocoaWindow(
+      mozilla::widget::RemoteWindowBridge* aRemoteBridge = nullptr);
 
   // Check if this window should use NSPopover for popup/menu display
   bool ShouldUseNSPopover() const;
@@ -505,7 +509,20 @@ class nsCocoaWindow final : public nsIWidget {
   }
 
   NSWindow* GetCocoaWindow() { return [[mWindow retain] autorelease]; }
-  PWAWindowParent* GetRemoteWindow() { return mPWAWindow.get(); }
+
+  bool IsRemote() const { return !!mRemoteBridge; }
+  CALayer* RemoteRootLayer() const { return mRemoteRootLayer; }
+  void RemoteOrderRequested(bool aShow, bool aActivate);
+
+  // RemoteWindowHost
+  void RemoteFrameChanged(const DesktopIntRect& aFrame) override;
+  void RemoteOcclusionChanged(bool aOccluded) override;
+  void RemoteKeyStateChanged(bool aIsKey) override;
+  void RemoteCloseRequested() override;
+  void RemoteLiveResizeChanged(bool aInLiveResize) override;
+  void RemoteInputEvent(CGEventRef aEvent, CGPoint aWindowPoint) override;
+  void RemoteMouseExited() override;
+  void RemoteDisconnected() override;
 
   void SetMenuBar(RefPtr<nsMenuBarX>&& aMenuBar);
   already_AddRefed<nsMenuBarX> GetMenuBar();
@@ -580,9 +597,6 @@ class nsCocoaWindow final : public nsIWidget {
 
   void UpdateFullscreenState(bool aFullScreen, bool aNativeMode);
   nsresult DoMakeFullScreen(bool aFullScreen, bool aUseSystemTransition);
-
-  RefPtr<PWAParent> mPWA;
-  RefPtr<PWAWindowParent> mPWAWindow;
 
   BaseWindow* mWindow;  // our cocoa window [STRONG]
   // window upon closing it, held through our destructor. This is useful
@@ -746,7 +760,23 @@ class nsCocoaWindow final : public nsIWidget {
   // middle of a native fullscreen transition.
   static nsCocoaWindow* sWindowInNativeTransition;
 
-  RefPtr<PWAViewParent> mRemoteView;
+  void AttachRemoteWindow();
+  void DetachRemoteWindow();
+  void RemoteSyncFrame();
+  void RemoteSyncStyle();
+  void UpdateRemoteRootLayerBounds();
+  mozilla::widget::RemoteWindowStyle CurrentRemoteStyle() const;
+
+  RefPtr<mozilla::widget::RemoteWindowBridge> mRemoteBridge;
+  // The root of the layer tree that the remote process displays; it hosts
+  // mChildView's root CALayer in place of the off-screen PixelHostingView.
+  CALayer* mRemoteRootLayer = nil;    // [STRONG]
+  id mRemoteRootLayerDelegate = nil;  // [STRONG]
+  id mRemoteLayerContext = nil;       // CAContext [STRONG]
+  DesktopIntRect mLastRemoteFrame;
+  mozilla::widget::RemoteWindowStyle mLastRemoteStyle;
+  LayoutDeviceIntRegion mLastRemoteDraggableRegion;
+  bool mApplyingRemoteFrame = false;
 
   // This function returns true if the caller has been able to claim the sole
   // permission to start a native transition. It must be followed by a call

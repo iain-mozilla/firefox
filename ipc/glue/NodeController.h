@@ -91,10 +91,9 @@ class NodeController final : public mojo::core::ports::NodeDelegate,
   // The port can immediately have messages sent to it.
   bool InviteChildProcess(IPC::Channel::ChannelHandle* aClientHandle,
                           ScopedPort* aInitialPort, NodeChannel** aNodeChannel);
-  // This does the same as the above without creating a pipe. It uses an existing
-  // `ChannelHandle` as the server side of the connection.
-  bool InviteChildProcessWithHandle(GeckoChildProcessHost* aChildProcessHost,
-                                    IPC::Channel::ChannelHandle* aServerHandle,
+  // This does the same as the above without creating a pipe. It uses an
+  // existing `ChannelHandle` as the server side of the connection.
+  bool InviteChildProcessWithHandle(IPC::Channel::ChannelHandle* aServerHandle,
                                     ScopedPort* aInitialPort,
                                     NodeChannel** aNodeChannel);
 

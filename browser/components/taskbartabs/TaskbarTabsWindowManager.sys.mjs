@@ -92,9 +92,11 @@ export class TaskbarTabsWindowManager {
    *
    * @param {TaskbarTab} aTaskbarTab - The Taskbar Tab to open.
    * @param {imgIContainer} aIcon - Additional options for the window.
+   * @param {number} [aRemoteId] - The connection of the PWA process that
+   * should display the window, on macOS. 0 displays it in this process.
    * @returns {Promise<DOMWindow>} The newly-created Taskbar Tab window.
    */
-  async openWindow(aTaskbarTab, aIcon) {
+  async openWindow(aTaskbarTab, aIcon, aRemoteId = 0) {
     let url = Cc["@mozilla.org/supports-string;1"].createInstance(
       Ci.nsISupportsString
     );
@@ -132,7 +134,7 @@ export class TaskbarTabsWindowManager {
     if (AppConstants.platform === "win") {
       this.#focusWindowsForTaskbarTab(aTaskbarTab);
     }
-    return await this.#openWindow(aTaskbarTab, args, aIcon);
+    return await this.#openWindow(aTaskbarTab, args, aIcon, aRemoteId);
   }
 
   /**
@@ -200,13 +202,18 @@ export class TaskbarTabsWindowManager {
    * @param {TaskbarTab} aTaskbarTab - The Taskbar Tab associated to the window.
    * @param {nsIMutableArray} aArgs - `args` to pass to the opening window.
    * @param {imgIContainer} aIcon - Additional options for the new window.
+   * @param {number} [aRemoteId] - See openWindow.
    * @returns {Promise<DOMWindow>} Resolves once window has opened and tab count
    * has been incremented.
    */
-  async #openWindow(aTaskbarTab, aArgs, aIcon) {
+  async #openWindow(aTaskbarTab, aArgs, aIcon, aRemoteId = 0) {
+    let features = kTaskbarTabsWindowFeatures;
+    if (aRemoteId) {
+      features += `,remoteid=${aRemoteId}`;
+    }
     let win = await lazy.BrowserWindowTracker.promiseOpenWindow({
       args: aArgs,
-      features: kTaskbarTabsWindowFeatures,
+      features,
       all: false,
     });
 

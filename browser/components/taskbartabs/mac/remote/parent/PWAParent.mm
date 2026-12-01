@@ -3,74 +3,84 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 #include "PWAParent.h"
+
 #include "PWAManager.h"
 #include "PWAWindowParent.h"
-#include "nsAppRunner.h"
+#include "mozilla/ipc/Endpoint.h"
 #include "nsComponentManagerUtils.h"
-#include "nsIWindowWatcher.h"
 #include "nsIMutableArray.h"
+#include "nsIObserver.h"
 #include "nsISupportsPrimitives.h"
-#include "mozilla/ipc/IOThread.h"
+#include "nsIWindowWatcher.h"
+#include "nsPrintfCString.h"
+#include "nsServiceManagerUtils.h"
+#include "mozIDOMWindow.h"
 
-namespace mozilla {
-namespace pwa {
+namespace mozilla::pwa {
 
-PWAParent::PWAParent(PWAProcessHost* host, uint32_t remoteId) : mHost(host), mRemoteId(remoteId) {
-}
+PWAParent::PWAParent(PWAProcessHost* aHost, uint32_t aRemoteId,
+                     const nsACString& aPWAId)
+    : mHost(aHost), mRemoteId(aRemoteId), mPWAId(aPWAId) {}
 
-bool PWAParent::Init() {
-  printf("PWAParent::Init()\n");
-  return true;
-}
+PWAParent::~PWAParent() = default;
 
 void PWAParent::ActorDestroy(ActorDestroyReason aWhy) {
-  if (aWhy == AbnormalShutdown) {
-    // GenerateCrashReport(OtherPid());
-  }
-
-  mHost->mPWAParent = nullptr;
-}
-
-PWAParent::~PWAParent() {
-  printf("Deleting PWAParent\n");
-  // Manager::GetInstance()->mWeakActors.RemoveElement(WeakPtr(this));
-}
-
-void PWAParent::Shutdown() {
+  mHost->OnPWADestroyed();
 }
 
 ipc::IPCResult PWAParent::RecvChildConnected() {
-  printf("*** Received child connected\n");
-
-  printf("Creating window\n");
+  nsCOMPtr<nsIObserver> taskbarTabs =
+      do_GetService("@mozilla.org/browser/taskbar-tabs-pwa;1");
+  nsCOMPtr<nsISupportsPRUint32> remoteId =
+      do_CreateInstance(NS_SUPPORTS_PRUINT32_CONTRACTID);
+  if (taskbarTabs && remoteId) {
+    remoteId->SetData(mRemoteId);
+    taskbarTabs->Observe(remoteId, "pwa-connected",
+                         NS_ConvertUTF8toUTF16(mPWAId).get());
+    return IPC_OK();
+  }
 
   nsCOMPtr<nsIMutableArray> args = do_CreateInstance(NS_ARRAY_CONTRACTID);
-  nsCOMPtr<nsISupportsString> homepage = do_CreateInstance(NS_SUPPORTS_STRING_CONTRACTID);
-  homepage->SetData(u"about:home"_ns);
-  args->AppendElement(homepage);
+  nsCOMPtr<nsISupportsString> url =
+      do_CreateInstance(NS_SUPPORTS_STRING_CONTRACTID);
+  url->SetData(u"about:home"_ns);
+  args->AppendElement(url);
 
-  nsCOMPtr<mozIDOMWindowProxy> window;
-  nsPrintfCString features("chrome,width=1024,height=500,all,centerscreen,resizable,dialog=no,remoteid=%d", mRemoteId);
-
+  nsPrintfCString features(
+      "chrome,all,dialog=no,resizable,width=1024,height=700,remoteid=%u",
+      mRemoteId);
   nsCOMPtr<nsIWindowWatcher> wwatch(do_GetService(NS_WINDOWWATCHER_CONTRACTID));
-  wwatch->OpenWindow(nullptr, "chrome://browser/content/browser.xhtml"_ns, u"_blank"_ns,
-                     features, args, getter_AddRefs(window));
-
+  nsCOMPtr<mozIDOMWindowProxy> window;
+  nsresult rv =
+      wwatch->OpenWindow(nullptr, "chrome://browser/content/browser.xhtml"_ns,
+                         u"_blank"_ns, features, args, getter_AddRefs(window));
+  if (NS_FAILED(rv)) {
+    NS_WARNING("Failed to open a window for the PWA process");
+  }
   return IPC_OK();
 }
 
-already_AddRefed<PWAWindowParent>
-PWAParent::CreateRemoteWindow() {
-  if (!mHost->MakeBridgeAndResolve()) {
-    printf("Error MakeBridgetAndResolve\n");
+bool PWAParent::OpenWindow(PWAWindowParent* aWindow,
+                           const DesktopIntRect& aFrame,
+                           const widget::RemoteWindowStyle& aStyle,
+                           uint32_t aLayerContextId) {
+  if (!CanSend()) {
+    return false;
   }
 
-  RefPtr<PWAWindowParent> parent = new PWAWindowParent();
-  DebugOnly<bool> ok = mHost->mParentEndpoint.Bind(parent);
-  MOZ_ASSERT(ok);
+  ipc::Endpoint<PPWAWindowParent> parent;
+  ipc::Endpoint<PPWAWindowChild> child;
+  nsresult rv =
+      PPWAWindow::CreateEndpoints(ipc::EndpointProcInfo::Current(),
+                                  OtherEndpointProcInfo(), &parent, &child);
+  if (NS_FAILED(rv)) {
+    return false;
+  }
 
-  return parent.forget();
+  if (!SendCreatePWAWindow(std::move(child), aFrame, aStyle, aLayerContextId)) {
+    return false;
+  }
+  return parent.Bind(aWindow);
 }
 
-} // namespace pwa
-} // namespace mozilla
+}  // namespace mozilla::pwa

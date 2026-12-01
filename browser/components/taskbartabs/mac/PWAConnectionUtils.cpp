@@ -4,6 +4,10 @@
 
 #include "mozilla/pwa/PWAConnectionUtils.h"
 
+#include <stdlib.h>
+
+#include "nsPrintfCString.h"
+
 namespace mozilla {
 namespace pwa {
 
@@ -29,7 +33,7 @@ ssize_t PWAConnectionUtils::WriteString(int socket, nsCString value) {
 }
 
 // static
-ssize_t PWAConnectionUtils::ReadString(int socket, nsCString value) {
+ssize_t PWAConnectionUtils::ReadString(int socket, nsCString& value) {
   uint32_t length;
   if (read(socket, &length, sizeof(length)) == -1) {
     return -1;
@@ -60,5 +64,12 @@ ssize_t PWAConnectionUtils::ReadProcessId(int socket, base::ProcessId* value) {
   return read(socket, value, sizeof(base::ProcessId));
 }
 
-} // namespace pwa
-} // namespace mozilla
+// static
+nsCString PWAConnectionUtils::SocketPath() {
+  const char* home = getenv("HOME");
+  return nsPrintfCString("%s/Library/Caches/Firefox/pwa.sock",
+                         home ? home : "");
+}
+
+}  // namespace pwa
+}  // namespace mozilla

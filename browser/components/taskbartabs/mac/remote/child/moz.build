@@ -3,21 +3,22 @@
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 UNIFIED_SOURCES += [
-    'PWAChild.mm',
-    'PWAProcessChild.mm',
-    'PWAViewChild.mm',
-    'PWAWindow.mm',
-    'PWAWindowChild.mm',
+    "PWAChild.mm",
+    "PWAProcessChild.mm",
+    "PWAWindow.mm",
+    "PWAWindowChild.mm",
 ]
 
 EXPORTS.mozilla.pwa += [
-    'PWAChild.h',
-    'PWAProcessChild.h',
-    'PWAViewChild.h',
-    'PWAWindow.h',
-    'PWAWindowChild.h',
+    "PWAChild.h",
+    "PWAProcessChild.h",
+    "PWAWindowChild.h",
 ]
 
-FINAL_LIBRARY = 'xul'
+LOCAL_INCLUDES += [
+    "/widget/cocoa",
+]
 
-include('/ipc/chromium/chromium-config.mozbuild')
+FINAL_LIBRARY = "xul"
+
+include("/ipc/chromium/chromium-config.mozbuild")

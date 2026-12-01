@@ -3,26 +3,25 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
- #import "AppDelegate.h"
+#import "AppDelegate.h"
 #include <CoreFoundation/CFStream.h>
 
- @interface AppDelegate () {
-    CFReadStreamRef readStream;
-    CFWriteStreamRef writeStream;
- }
+@interface AppDelegate () {
+  CFReadStreamRef readStream;
+  CFWriteStreamRef writeStream;
+}
 
- @end
+@end
 
- @implementation AppDelegate
+@implementation AppDelegate
 
- - (void)applicationDidFinishLaunching:(NSNotification *)notification {
+- (void)applicationDidFinishLaunching:(NSNotification*)notification {
+}
 
- }
+- (void)stream:(NSStream*)aStream handleEvent:(NSStreamEvent)eventCode {
+}
 
- - (void)stream:(NSStream *)aStream handleEvent:(NSStreamEvent)eventCode {
- }
+- (void)applicationWillTerminate:(NSNotification*)notification {
+}
 
- - (void)applicationWillTerminate:(NSNotification *)notification {
- }
-
- @end
+@end

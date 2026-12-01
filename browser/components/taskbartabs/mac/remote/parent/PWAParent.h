@@ -2,60 +2,47 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-#ifndef PWAPARENT_H
-#define PWAPARENT_H
+#ifndef mozilla_pwa_PWAParent_h
+#define mozilla_pwa_PWAParent_h
 
-#include "PWAManager.h"
-#include "PWAWindowParent.h"
-#include "mozilla/WeakPtr.h"
-#include "mozilla/dom/MemoryReportRequest.h"
-#include "mozilla/dom/PContentParent.h"
-#include "mozilla/ipc/CrashReporterHelper.h"
 #include "mozilla/pwa/PPWAParent.h"
-#include "mozilla/pwa/PWAManager.h"
-#include "nsIXULWindow.h"
+#include "mozilla/widget/RemoteCocoaWindow.h"
+#include "nsString.h"
 
-#include "nsTArray.h"
-
-namespace mozilla {
-namespace pwa {
+namespace mozilla::pwa {
 
 class PWAProcessHost;
+class PWAWindowParent;
 
-class PWAParent final : public PPWAParent,
-                        public ipc::CrashReporterHelper<PWAParent>,
-                        public SupportsWeakPtr {
+class PWAParent final : public PPWAParent {
  public:
-  static constexpr GeckoProcessType PROCESS_TYPE = GeckoProcessType_PWA;
-
   NS_INLINE_DECL_THREADSAFE_REFCOUNTING(PWAParent, override)
 
-  friend class UtilityProcessHost;
-  explicit PWAParent(PWAProcessHost* host, uint32_t remoteId);
-  bool Init();
+  // aPWAId is the ID of the Taskbar Tab that the PWA process displays.
+  PWAParent(PWAProcessHost* aHost, uint32_t aRemoteId,
+            const nsACString& aPWAId);
 
-  int GetChannelHandle() { return mChannelHandle; }
-  const char* GetInitialChannelId() { return mInitialChannelIdString; }
-
-  // already_AddRefed<PWAWindowParent> CreateRemoteWindow();
-  void Shutdown();
+  // Opens a native window in the PWA process and binds aWindow to it.
+  bool OpenWindow(PWAWindowParent* aWindow, const DesktopIntRect& aFrame,
+                  const widget::RemoteWindowStyle& aStyle,
+                  uint32_t aLayerContextId);
 
  private:
-  friend PPWAParent;
+  friend class PPWAParent;
 
   ~PWAParent();
 
-  mozilla::ipc::IPCResult RecvChildConnected();
+  ipc::IPCResult RecvChildConnected();
+  ipc::IPCResult RecvInitCrashReporter(const CrashReporterInitArgs& aInitArgs) {
+    return IPC_OK();
+  }
+  void ActorDestroy(ActorDestroyReason aWhy) override;
 
   RefPtr<PWAProcessHost> mHost;
   uint32_t mRemoteId;
-  void ActorDestroy(ActorDestroyReason aWhy) override;
-  int mChannelHandle;
-  char mInitialChannelIdString[NSID_LENGTH];
-  nsCOMPtr<nsIXULWindow> mWindow;
+  nsCString mPWAId;
 };
 
-} // namespace pwa
-} // namespace mozilla
+}  // namespace mozilla::pwa
 
 #endif

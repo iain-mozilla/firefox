@@ -2,43 +2,57 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-#ifndef PWAWindowParent_h
-#define PWAWindowParent_h
+#ifndef mozilla_pwa_PWAWindowParent_h
+#define mozilla_pwa_PWAWindowParent_h
 
-#include "PWAViewParent.h"
 #include "mozilla/pwa/PPWAWindowParent.h"
+#include "mozilla/widget/RemoteCocoaWindow.h"
 
-#import <QuartzCore/CALayer.h>
+namespace mozilla::pwa {
 
-namespace mozilla {
-namespace pwa {
+class PWAParent;
 
-/**
- * ITopLevelActor for the PWA process in the main process
- */
-class PWAWindowParent final : public PPWAWindowParent {
+// Carries an nsCocoaWindow's RemoteWindowBridge calls to the PWA process, and
+// the PWA window's state and input back to the nsCocoaWindow.
+class PWAWindowParent final : public PPWAWindowParent,
+                              public widget::RemoteWindowBridge {
  public:
   NS_INLINE_DECL_THREADSAFE_REFCOUNTING(PWAWindowParent, override)
 
-  PWAWindowParent() = default;
-  PWAViewParent* CreateView(mozilla::LayoutDeviceIntRect bounds, CALayer* layer);
+  explicit PWAWindowParent(PWAParent* aPWA);
 
- protected:
-  // Don't know if these are needed
-  PPWAViewParent* AllocPPWAViewParent(mozilla::LayoutDeviceIntRect bounds, uint32_t layerContextId);
-  bool DeallocPPWAViewParent(PPWAViewParent* aActor);
+  void Attach(widget::RemoteWindowHost* aHost, const DesktopIntRect& aFrame,
+              const widget::RemoteWindowStyle& aStyle,
+              uint32_t aLayerContextId) override;
+  void Detach() override;
+  void SetFrame(const DesktopIntRect& aFrame) override;
+  void SetStyle(const widget::RemoteWindowStyle& aStyle) override;
+  void SetTitle(const nsAString& aTitle) override;
+  void Show(bool aShow, bool aActivate) override;
+  void SetDraggableRegion(const LayoutDeviceIntRegion& aRegion) override;
+  void SetCursor(nsCursor aCursor) override;
 
  private:
   friend class PPWAWindowParent;
 
   ~PWAWindowParent() = default;
 
+  ipc::IPCResult RecvFrameChanged(const DesktopIntRect& aFrame);
+  ipc::IPCResult RecvOcclusionChanged(const bool& aOccluded);
+  ipc::IPCResult RecvKeyStateChanged(const bool& aIsKey);
+  ipc::IPCResult RecvRequestClose();
+  ipc::IPCResult RecvLiveResizeChanged(const bool& aInLiveResize);
+  ipc::IPCResult RecvInputEvent(nsTArray<uint8_t>&& aEventData,
+                                const double& aWindowX, const double& aWindowY);
+  ipc::IPCResult RecvMouseExited();
+
   void ActorDestroy(ActorDestroyReason aWhy) override;
 
-  nsTArray<RefPtr<PWAViewParent>> mViews;
+  RefPtr<PWAParent> mPWA;
+  // Cleared by Detach(), which the host calls before it goes away.
+  widget::RemoteWindowHost* mHost = nullptr;
 };
 
-} // namespace pwa
-} // namespace mozilla
+}  // namespace mozilla::pwa
 
 #endif

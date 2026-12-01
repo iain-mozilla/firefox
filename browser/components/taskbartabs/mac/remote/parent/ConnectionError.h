@@ -11,12 +11,12 @@ namespace mozilla::pwa {
 class ConnectionError {
  public:
   explicit ConnectionError(StaticString aFunction, StaticString aReason)
-    : mFunction(aFunction), mReason(aReason) {}
+      : mFunction(aFunction), mReason(aReason) {}
 
  private:
   StaticString mFunction;
   StaticString mReason;
 };
 
-} // namespace mozilla::pwa
+}  // namespace mozilla::pwa
 #endif

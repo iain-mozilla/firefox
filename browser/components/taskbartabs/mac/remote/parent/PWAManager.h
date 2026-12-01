@@ -7,7 +7,6 @@
 #include "mozilla/ipc/GeckoChildProcessHost.h"
 #include "mozilla/ipc/ProcessUtils.h"
 #include "mozilla/pwa/ConnectionError.h"
-#include "mozilla/pwa/PPWAWindowParent.h"
 #include "mozilla/pwa/PWAParent.h"
 #include "base/rand_util.h"
 #include "nsISupportsImpl.h"
@@ -17,58 +16,47 @@ namespace mozilla {
 namespace pwa {
 
 // using ProcessConnectionPromise = mozilla::MozPromise<bool, int32_t, false>;
-typedef mozilla::MozPromise<bool, int32_t, false>
-  ProcessConnectionPromise;
+typedef mozilla::MozPromise<bool, int32_t, false> ProcessConnectionPromise;
 
 class PWAParent;
-class PWAProcessHost final : public mozilla::ipc::GeckoChildProcessHost,
-                             public nsIObserver {
-  friend class PWAParent;
+class PWAProcessHost final : public mozilla::ipc::GeckoChildProcessHost {
  public:
-  NS_DECL_THREADSAFE_ISUPPORTS
-  NS_DECL_NSIOBSERVER
-
   PWAProcessHost(int childConnection, uint32_t remoteId)
-    : GeckoChildProcessHost(GeckoProcessType_PWA, false),
-      mRemoteId(remoteId),
-      mChildConnection(childConnection) {}
+      : GeckoChildProcessHost(GeckoProcessType_PWA, false),
+        mRemoteId(remoteId),
+        mChildConnection(childConnection) {}
 
-  void OnChannelConnected(int32_t peer_pid) override;
   RefPtr<ProcessConnectionPromise> SetupConnection();
   void InitAfterConnect(bool aSucceeded);
-  void Init();
-  bool BuildProcessArgs(std::vector<std::string>* aExtraArgs);
-  bool MakeBridgeAndResolve();
+  void OnPWADestroyed();
 
   uint32_t GetRemoteId() { return mRemoteId; }
   RefPtr<PWAParent> GetPWA() { return mPWAParent; }
 
  private:
-  ~PWAProcessHost();
+  ~PWAProcessHost() override = default;
   RefPtr<ProcessConnectionPromise> InitializeChannel();
   // RefPtr<ProcessConnectionPromise> SetupNewConnection(PWAProcessHost* self);
-  // nsCString SerializeSharedMemoryHandle(const nsCString& name, ipc::ReadOnlySharedMemoryHandle handle);
+  // nsCString SerializeSharedMemoryHandle(const nsCString& name,
+  // ipc::ReadOnlySharedMemoryHandle handle);
 
   uint32_t mRemoteId;
+  nsCString mPWAId;
   RefPtr<ProcessConnectionPromise> mConnectionPromise;
   int mChildConnection;
   IPC::Channel::ChannelHandle mClientHandle;
   base::ProcessId mParentPid;
 
   char mInitialChannelIdString[NSID_LENGTH];
-  GeckoChildID mChildID;
-  char mChildIDString[32];
   base::ProcessId mChildPid;
 
   UniqueMachReceiveRight mParentRecvPort;
-  task_t mChildTask;
   UniquePtr<ipc::SharedPreferenceSerializer> mPrefSerializer;
   std::vector<mozilla::UniqueMachSendRight> mSendRights;
   std::vector<mozilla::UniqueMachReceiveRight> mReceiveRights;
   std::vector<nsCString> mSharedMemoryHandles;
 
   RefPtr<PWAParent> mPWAParent;
-  ipc::Endpoint<PPWAWindowParent> mParentEndpoint;
 };
 
 class PWAManager final : public nsIObserver {
@@ -78,7 +66,6 @@ class PWAManager final : public nsIObserver {
 
   PWAManager();
 
-  void InitParent(PWAParent* parent, int childConnection);
   RefPtr<PWAParent> GetPWA(uint32_t remoteId);
 
  private:
@@ -86,15 +73,15 @@ class PWAManager final : public nsIObserver {
 
   void StartListen();
   void Listen();
-  base::ProcessId mChildPid;
-  nsTArray<RefPtr<PWAParent>> mPWAs;
+  void Accept(int aChildConnection);
+
   uint32_t mLastId;
-  int mListenerSocket;
+  std::atomic<int> mListenerSocket;
   nsTArray<RefPtr<PWAProcessHost>> mHosts;
 };
 
-} // namespace pwa
-} // namespace mozilla
+}  // namespace pwa
+}  // namespace mozilla
 
 void NS_InitPWAManager();
 

@@ -200,6 +200,12 @@ NSPoint nsCocoaUtils::ScreenLocationForEvent(NSEvent* anEvent) {
   if (IsMomentumScrollEvent(anEvent))
     return ChildViewMouseTracker::sLastScrollEventScreenLocation;
 
+  // Events without a window, such as those forwarded from the process that
+  // displays a remote window, are already in screen coordinates.
+  if (![anEvent window]) {
+    return [anEvent locationInWindow];
+  }
+
   return nsCocoaUtils::ConvertPointToScreen([anEvent window],
                                             [anEvent locationInWindow]);
 

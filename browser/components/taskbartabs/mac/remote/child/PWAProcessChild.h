@@ -16,11 +16,13 @@ namespace pwa {
 class PWAProcessChild final : public mozilla::ipc::ProcessChild {
  public:
   // explicit PWAProcessChild(ProcessId aParentPid, int aFd);
-  explicit PWAProcessChild(IPC::Channel::ChannelHandle aClientHandle, ProcessId aParentPid, const nsID& aMessageChannelId);
+  explicit PWAProcessChild(IPC::Channel::ChannelHandle aClientHandle,
+                           ProcessId aParentPid, const nsID& aMessageChannelId);
   // PWAProcessChild(ProcessId aProcessId);
 
   bool Init(int aArgc, char* aArgv[]) override;
-  bool Init(const char* parentBuildId, std::vector<nsCString>sharedMemoryHandles);
+  bool Init(const char* parentBuildId,
+            std::vector<nsCString> sharedMemoryHandles);
   void CleanUp() override;
 
  private:
@@ -28,7 +30,7 @@ class PWAProcessChild final : public mozilla::ipc::ProcessChild {
   DISALLOW_COPY_AND_ASSIGN(PWAProcessChild);
 };
 
-} // namespace pwa
-} // namespace mozilla
+}  // namespace pwa
+}  // namespace mozilla
 
 #endif

@@ -807,12 +807,11 @@ bool NodeController::InviteChildProcess(
     return false;
   }
 
-  return InviteChildProcessWithHandle(aChildProcessHost, &serverHandle,
-                                      aInitialPort, aNodeChannel);
+  return InviteChildProcessWithHandle(&serverHandle, aInitialPort,
+                                      aNodeChannel);
 }
 
 bool NodeController::InviteChildProcessWithHandle(
-    GeckoChildProcessHost* aChildProcessHost,
     IPC::Channel::ChannelHandle* aServerHandle, ScopedPort* aInitialPort,
     NodeChannel** aNodeChannel) {
   RefPtr<IPC::Channel> channel = IPC::Channel::Create(
