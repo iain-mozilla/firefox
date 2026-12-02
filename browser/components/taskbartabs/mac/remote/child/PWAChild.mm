@@ -60,8 +60,9 @@ bool PWAChild::Init(const char* parentBuildID,
     return false;
   }
 
+  // Unlike other child processes, don't rename the process: macOS shows a
+  // PWA's process name in the Dock and menu bar, so it keeps its bundle's.
   nsDebugImpl::SetMultiprocessMode("PWA");
-  mozilla::ipc::SetThisProcessName("PWA Process");
 
   if (NS_WARN_IF(!aEndPoint.Bind(this))) {
     return false;
