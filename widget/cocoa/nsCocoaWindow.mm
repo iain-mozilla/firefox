@@ -147,7 +147,10 @@ extern CGError CGSSetWindowTransform(CGSConnection cid, CGSWindow wid,
 }
 
 // Private CoreAnimation API for showing a layer tree in another process, which
-// displays it with a CALayerHost. Chromium relies on the same API.
+// displays it with a CALayerHost. Chromium relies on the same API, with the
+// same connection call. (_CGSDefaultConnection jumps straight to
+// CGSMainConnectionID on macOS 26.)
+extern "C" uint32_t CGSMainConnectionID(void);
 @interface CAContext : NSObject
 + (instancetype)contextWithCGSConnection:(uint32_t)aConnectionId
                                  options:(NSDictionary*)aOptions;
@@ -7932,9 +7935,8 @@ void nsCocoaWindow::AttachRemoteWindow() {
   [mRemoteRootLayer addSublayer:contentRoot];
   UpdateRemoteRootLayerBounds();
 
-  CAContext* context =
-      [CAContext contextWithCGSConnection:(uint32_t)_CGSDefaultConnection()
-                                  options:@{}];
+  CAContext* context = [CAContext contextWithCGSConnection:CGSMainConnectionID()
+                                                   options:@{}];
   context.layer = mRemoteRootLayer;
   mRemoteLayerContext = [context retain];
 
