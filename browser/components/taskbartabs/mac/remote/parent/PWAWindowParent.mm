@@ -11,19 +11,19 @@ namespace mozilla::pwa {
 
 PWAWindowParent::PWAWindowParent(PWAParent* aPWA) : mPWA(aPWA) {}
 
-void PWAWindowParent::Attach(widget::RemoteWindowHost* aHost,
+void PWAWindowParent::Attach(widget::RemoteNativeWindowListener* aListener,
                              const DesktopIntRect& aFrame,
                              const widget::RemoteWindowStyle& aStyle,
                              uint32_t aLayerContextId) {
-  MOZ_ASSERT(!mHost);
-  mHost = aHost;
+  MOZ_ASSERT(!mListener);
+  mListener = aListener;
   if (!mPWA->OpenWindow(this, aFrame, aStyle, aLayerContextId)) {
     NS_WARNING("Failed to open a window in the PWA process");
   }
 }
 
 void PWAWindowParent::Detach() {
-  mHost = nullptr;
+  mListener = nullptr;
   if (CanSend()) {
     (void)SendDestroy();
     Close();
@@ -72,37 +72,37 @@ void PWAWindowParent::SetCursor(nsCursor aCursor) {
 }
 
 ipc::IPCResult PWAWindowParent::RecvFrameChanged(const DesktopIntRect& aFrame) {
-  if (mHost) {
-    mHost->RemoteFrameChanged(aFrame);
+  if (mListener) {
+    mListener->RemoteFrameChanged(aFrame);
   }
   return IPC_OK();
 }
 
 ipc::IPCResult PWAWindowParent::RecvOcclusionChanged(const bool& aOccluded) {
-  if (mHost) {
-    mHost->RemoteOcclusionChanged(aOccluded);
+  if (mListener) {
+    mListener->RemoteOcclusionChanged(aOccluded);
   }
   return IPC_OK();
 }
 
 ipc::IPCResult PWAWindowParent::RecvKeyStateChanged(const bool& aIsKey) {
-  if (mHost) {
-    mHost->RemoteKeyStateChanged(aIsKey);
+  if (mListener) {
+    mListener->RemoteKeyStateChanged(aIsKey);
   }
   return IPC_OK();
 }
 
 ipc::IPCResult PWAWindowParent::RecvRequestClose() {
-  if (mHost) {
-    mHost->RemoteCloseRequested();
+  if (mListener) {
+    mListener->RemoteCloseRequested();
   }
   return IPC_OK();
 }
 
 ipc::IPCResult PWAWindowParent::RecvLiveResizeChanged(
     const bool& aInLiveResize) {
-  if (mHost) {
-    mHost->RemoteLiveResizeChanged(aInLiveResize);
+  if (mListener) {
+    mListener->RemoteLiveResizeChanged(aInLiveResize);
   }
   return IPC_OK();
 }
@@ -110,7 +110,7 @@ ipc::IPCResult PWAWindowParent::RecvLiveResizeChanged(
 ipc::IPCResult PWAWindowParent::RecvInputEvent(nsTArray<uint8_t>&& aEventData,
                                                const double& aWindowX,
                                                const double& aWindowY) {
-  if (!mHost) {
+  if (!mListener) {
     return IPC_OK();
   }
   CFDataRef data =
@@ -121,21 +121,22 @@ ipc::IPCResult PWAWindowParent::RecvInputEvent(nsTArray<uint8_t>&& aEventData,
   if (!event) {
     return IPC_FAIL(this, "Invalid event data");
   }
-  mHost->RemoteInputEvent(event, CGPointMake(aWindowX, aWindowY));
+  mListener->RemoteInputEvent(event, CGPointMake(aWindowX, aWindowY));
   CFRelease(event);
   return IPC_OK();
 }
 
 ipc::IPCResult PWAWindowParent::RecvMouseExited() {
-  if (mHost) {
-    mHost->RemoteMouseExited();
+  if (mListener) {
+    mListener->RemoteMouseExited();
   }
   return IPC_OK();
 }
 
 void PWAWindowParent::ActorDestroy(ActorDestroyReason aWhy) {
-  if (widget::RemoteWindowHost* host = std::exchange(mHost, nullptr)) {
-    host->RemoteDisconnected();
+  if (widget::RemoteNativeWindowListener* listener =
+          std::exchange(mListener, nullptr)) {
+    listener->RemoteDisconnected();
   }
 }
 

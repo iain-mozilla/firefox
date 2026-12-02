@@ -102,11 +102,11 @@ using mozilla::pwa::PWAWindowChild;
   self.wantsLayer = YES;
   self.layerContentsRedrawPolicy = NSViewLayerContentsRedrawNever;
 
-  CALayerHost* host = [[CALayerHost alloc] init];
-  host.contextId = aContextId;
-  host.anchorPoint = CGPointZero;
-  host.position = CGPointZero;
-  mLayerHost = host;
+  CALayerHost* layerHost = [[CALayerHost alloc] init];
+  layerHost.contextId = aContextId;
+  layerHost.anchorPoint = CGPointZero;
+  layerHost.position = CGPointZero;
+  mLayerHost = layerHost;
   [self.layer addSublayer:mLayerHost];
   [self layoutLayerHost];
   return self;

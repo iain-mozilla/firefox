@@ -452,6 +452,6 @@ already_AddRefed<nsIWidget> nsIWidget::CreateRemoteWidget(uint32_t aRemoteId) {
   if (!pwa) {
     return nullptr;
   }
-  RefPtr bridge = MakeRefPtr<mozilla::pwa::PWAWindowParent>(pwa);
-  return mozilla::widget::CreateRemoteTopLevelWindow(bridge);
+  RefPtr nativeWindow = MakeRefPtr<mozilla::pwa::PWAWindowParent>(pwa);
+  return mozilla::widget::CreateRemoteTopLevelWindow(nativeWindow);
 }

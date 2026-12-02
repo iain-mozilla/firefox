@@ -26,9 +26,9 @@ struct RemoteWindowStyle {
   bool operator==(const RemoteWindowStyle&) const = default;
 };
 
-// Receives state changes and input from the process that displays a remote
-// window. Implemented by nsCocoaWindow.
-class RemoteWindowHost {
+// Hears from a RemoteNativeWindow: its state changes and input. Implemented by
+// nsCocoaWindow, in Firefox.
+class RemoteNativeWindowListener {
  public:
   // aFrame is the window frame in desktop pixels.
   virtual void RemoteFrameChanged(const DesktopIntRect& aFrame) = 0;
@@ -43,14 +43,16 @@ class RemoteWindowHost {
   virtual void RemoteDisconnected() = 0;
 };
 
-// Displays an nsCocoaWindow in another process. The nsCocoaWindow keeps its
+// Firefox's handle to the native window that displays an nsCocoaWindow in
+// another process, such as a PWA process. The nsCocoaWindow keeps its own
 // NSWindow off screen, exports its root CALayer through a CAContext, and
-// mirrors its state through this interface.
-class RemoteWindowBridge {
+// mirrors its state to the native window through this interface.
+class RemoteNativeWindow {
  public:
   NS_INLINE_DECL_PURE_VIRTUAL_REFCOUNTING
 
-  virtual void Attach(RemoteWindowHost* aHost, const DesktopIntRect& aFrame,
+  virtual void Attach(RemoteNativeWindowListener* aListener,
+                      const DesktopIntRect& aFrame,
                       const RemoteWindowStyle& aStyle,
                       uint32_t aLayerContextId) = 0;
   virtual void Detach() = 0;
@@ -64,11 +66,11 @@ class RemoteWindowBridge {
   virtual void SetCursor(nsCursor aCursor) = 0;
 
  protected:
-  virtual ~RemoteWindowBridge() = default;
+  virtual ~RemoteNativeWindow() = default;
 };
 
 already_AddRefed<nsIWidget> CreateRemoteTopLevelWindow(
-    RemoteWindowBridge* aBridge);
+    RemoteNativeWindow* aNativeWindow);
 
 }  // namespace mozilla::widget
 

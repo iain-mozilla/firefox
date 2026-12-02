@@ -88,9 +88,9 @@ class TextInputHandler;
 @property(nonatomic) BOOL isBeingShown;
 
 // Set when the window is displayed by another process through a
-// RemoteWindowBridge. The window is then never ordered on screen; ordering
-// requests are forwarded to the bridge, and the visibility, key and occlusion
-// getters report the state of the remote window instead.
+// RemoteNativeWindow. The window is then never ordered on screen; ordering
+// requests are forwarded to the remote window, and the visibility, key and
+// occlusion getters report the state of the remote window instead.
 @property(nonatomic) BOOL isRemote;
 @property(nonatomic) BOOL remoteVisible;
 @property(nonatomic) BOOL remoteKey;
@@ -224,14 +224,14 @@ class TextInputHandler;
 @end
 
 class nsCocoaWindow final : public nsIWidget,
-                            public mozilla::widget::RemoteWindowHost {
+                            public mozilla::widget::RemoteNativeWindowListener {
  private:
   friend class nsChildView;
   typedef nsIWidget Inherited;
 
  public:
   explicit nsCocoaWindow(
-      mozilla::widget::RemoteWindowBridge* aRemoteBridge = nullptr);
+      mozilla::widget::RemoteNativeWindow* aRemoteNativeWindow = nullptr);
 
   // Check if this window should use NSPopover for popup/menu display
   bool ShouldUseNSPopover() const;
@@ -510,7 +510,7 @@ class nsCocoaWindow final : public nsIWidget,
 
   NSWindow* GetCocoaWindow() { return [[mWindow retain] autorelease]; }
 
-  bool IsRemote() const { return !!mRemoteBridge; }
+  bool IsRemote() const { return !!mRemoteNativeWindow; }
   // Unlike IsRemote(), stays true after the PWA process has gone.
   bool IsShownInAnotherProcess() const override {
     return mWindow && mWindow.isRemote;
@@ -518,7 +518,7 @@ class nsCocoaWindow final : public nsIWidget,
   CALayer* RemoteRootLayer() const { return mRemoteRootLayer; }
   void RemoteOrderRequested(bool aShow, bool aActivate);
 
-  // RemoteWindowHost
+  // RemoteNativeWindowListener
   void RemoteFrameChanged(const DesktopIntRect& aFrame) override;
   void RemoteOcclusionChanged(bool aOccluded) override;
   void RemoteKeyStateChanged(bool aIsKey) override;
@@ -771,7 +771,7 @@ class nsCocoaWindow final : public nsIWidget,
   void UpdateRemoteRootLayerBounds();
   mozilla::widget::RemoteWindowStyle CurrentRemoteStyle() const;
 
-  RefPtr<mozilla::widget::RemoteWindowBridge> mRemoteBridge;
+  RefPtr<mozilla::widget::RemoteNativeWindow> mRemoteNativeWindow;
   // The root of the layer tree that the remote process displays; it hosts
   // mChildView's root CALayer in place of the off-screen PixelHostingView.
   CALayer* mRemoteRootLayer = nil;    // [STRONG]

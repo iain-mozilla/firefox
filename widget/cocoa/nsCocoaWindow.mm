@@ -326,8 +326,8 @@ void nsCocoaWindow::SetCursor(const Cursor& aCursor) {
 
   nsIWidget::SetCursor(aCursor);
 
-  if (mRemoteBridge) {
-    mRemoteBridge->SetCursor(aCursor.mDefaultCursor);
+  if (mRemoteNativeWindow) {
+    mRemoteNativeWindow->SetCursor(aCursor.mDefaultCursor);
     return;
   }
 
@@ -1496,9 +1496,9 @@ void nsCocoaWindow::UpdateWindowDraggingRegion(
   // shouldn't be draggable. We can't do it the other way round because
   // returning YES from mouseDownCanMoveWindow doesn't have any effect if
   // there's a superview that returns NO.
-  if (mRemoteBridge && !aRegion.IsEqual(mLastRemoteDraggableRegion)) {
+  if (mRemoteNativeWindow && !aRegion.IsEqual(mLastRemoteDraggableRegion)) {
     mLastRemoteDraggableRegion = aRegion;
-    mRemoteBridge->SetDraggableRegion(aRegion);
+    mRemoteNativeWindow->SetDraggableRegion(aRegion);
   }
 
   LayoutDeviceIntRegion nonDraggable;
@@ -5130,7 +5130,7 @@ BOOL ChildViewMouseTracker::WindowAcceptsEvent(NSWindow* aWindow,
   return [aView inactiveWindowAcceptsMouseEvent:aEvent];
 }
 
-nsCocoaWindow::nsCocoaWindow(RemoteWindowBridge* aRemoteBridge)
+nsCocoaWindow::nsCocoaWindow(RemoteNativeWindow* aRemoteNativeWindow)
     : mWindow(nil),
       mDelegate(nil),
       mChildView(nil),
@@ -5145,7 +5145,7 @@ nsCocoaWindow::nsCocoaWindow(RemoteWindowBridge* aRemoteBridge)
       mIgnoreOcclusionCount(0),
       mHasStartedNativeFullscreen(false),
       mWindowAnimationBehavior(NSWindowAnimationBehaviorDefault) {
-  mRemoteBridge = aRemoteBridge;
+  mRemoteNativeWindow = aRemoteNativeWindow;
   // Disable automatic tabbing. We need to do this before we
   // orderFront any of our windows.
   NSWindow.allowsAutomaticWindowTabbing = NO;
@@ -5303,7 +5303,7 @@ nsresult nsCocoaWindow::Create(nsIWidget* aParent, const DesktopIntRect& aRect,
 
   [mWindow makeFirstResponder:mChildView];
 
-  if (mRemoteBridge) {
+  if (mRemoteNativeWindow) {
     AttachRemoteWindow();
   }
 
@@ -7290,8 +7290,8 @@ nsresult nsCocoaWindow::SetTitle(const nsAString& aTitle) {
     [mWindow setTitle:title];
   }
 
-  if (mRemoteBridge) {
-    mRemoteBridge->SetTitle(aTitle);
+  if (mRemoteNativeWindow) {
+    mRemoteNativeWindow->SetTitle(aTitle);
   }
 
   return NS_OK;
@@ -7894,8 +7894,8 @@ bool nsCocoaWindow::GetEditCommands(NativeKeyBindingsType aType,
 }
 
 already_AddRefed<nsIWidget> mozilla::widget::CreateRemoteTopLevelWindow(
-    RemoteWindowBridge* aBridge) {
-  nsCOMPtr<nsIWidget> window = new nsCocoaWindow(aBridge);
+    RemoteNativeWindow* aNativeWindow) {
+  nsCOMPtr<nsIWidget> window = new nsCocoaWindow(aNativeWindow);
   return window.forget();
 }
 
@@ -7911,7 +7911,7 @@ RemoteWindowStyle nsCocoaWindow::CurrentRemoteStyle() const {
 void nsCocoaWindow::AttachRemoteWindow() {
   NS_OBJC_BEGIN_TRY_IGNORE_BLOCK;
 
-  MOZ_ASSERT(mRemoteBridge && mWindow && mChildView);
+  MOZ_ASSERT(mRemoteNativeWindow && mWindow && mChildView);
 
   CALayer* contentRoot = mChildView.rootCALayer;
   [contentRoot removeFromSuperlayer];
@@ -7942,8 +7942,8 @@ void nsCocoaWindow::AttachRemoteWindow() {
   mLastRemoteStyle = CurrentRemoteStyle();
   REMOTE_LOG("[%p] Attach frame=%s context=%u", this,
              ToString(mLastRemoteFrame).c_str(), context.contextId);
-  mRemoteBridge->Attach(this, mLastRemoteFrame, mLastRemoteStyle,
-                        context.contextId);
+  mRemoteNativeWindow->Attach(this, mLastRemoteFrame, mLastRemoteStyle,
+                              context.contextId);
 
   NS_OBJC_END_TRY_IGNORE_BLOCK;
 }
@@ -7951,11 +7951,11 @@ void nsCocoaWindow::AttachRemoteWindow() {
 void nsCocoaWindow::DetachRemoteWindow() {
   NS_OBJC_BEGIN_TRY_IGNORE_BLOCK;
 
-  if (!mRemoteBridge) {
+  if (!mRemoteNativeWindow) {
     return;
   }
-  RefPtr<RemoteWindowBridge> bridge = std::move(mRemoteBridge);
-  bridge->Detach();
+  RefPtr<RemoteNativeWindow> nativeWindow = std::move(mRemoteNativeWindow);
+  nativeWindow->Detach();
 
   [(RemoteRootLayerDelegate*)mRemoteRootLayerDelegate clearChildView];
   [(CAContext*)mRemoteLayerContext setLayer:nil];
@@ -7988,7 +7988,7 @@ void nsCocoaWindow::RemoteSyncFrame() {
   }
   mLastRemoteFrame = frame;
   REMOTE_LOG("[%p] SetFrame %s", this, ToString(frame).c_str());
-  mRemoteBridge->SetFrame(frame);
+  mRemoteNativeWindow->SetFrame(frame);
 }
 
 void nsCocoaWindow::RemoteSyncStyle() {
@@ -8000,12 +8000,12 @@ void nsCocoaWindow::RemoteSyncStyle() {
     return;
   }
   mLastRemoteStyle = style;
-  mRemoteBridge->SetStyle(style);
+  mRemoteNativeWindow->SetStyle(style);
   UpdateRemoteRootLayerBounds();
 }
 
 void nsCocoaWindow::RemoteOrderRequested(bool aShow, bool aActivate) {
-  if (!mRemoteBridge || !mWindow) {
+  if (!mRemoteNativeWindow || !mWindow) {
     return;
   }
   bool changed = mWindow.remoteVisible != aShow;
@@ -8015,7 +8015,7 @@ void nsCocoaWindow::RemoteOrderRequested(bool aShow, bool aActivate) {
     RemoteSyncStyle();
     RemoteSyncFrame();
   }
-  mRemoteBridge->Show(aShow, aActivate);
+  mRemoteNativeWindow->Show(aShow, aActivate);
   if (changed) {
     // AppKit reports occlusion changes asynchronously; so do we.
     NS_DispatchToCurrentThread(

@@ -12,16 +12,18 @@ namespace mozilla::pwa {
 
 class PWAParent;
 
-// Carries an nsCocoaWindow's RemoteWindowBridge calls to the PWA process, and
-// the PWA window's state and input back to the nsCocoaWindow.
+// The RemoteNativeWindow for an nsCocoaWindow shown in a PWA process. Carries
+// the nsCocoaWindow's calls to the PWA's window, and that window's state and
+// input back to the nsCocoaWindow.
 class PWAWindowParent final : public PPWAWindowParent,
-                              public widget::RemoteWindowBridge {
+                              public widget::RemoteNativeWindow {
  public:
   NS_INLINE_DECL_THREADSAFE_REFCOUNTING(PWAWindowParent, override)
 
   explicit PWAWindowParent(PWAParent* aPWA);
 
-  void Attach(widget::RemoteWindowHost* aHost, const DesktopIntRect& aFrame,
+  void Attach(widget::RemoteNativeWindowListener* aListener,
+              const DesktopIntRect& aFrame,
               const widget::RemoteWindowStyle& aStyle,
               uint32_t aLayerContextId) override;
   void Detach() override;
@@ -49,8 +51,8 @@ class PWAWindowParent final : public PPWAWindowParent,
   void ActorDestroy(ActorDestroyReason aWhy) override;
 
   RefPtr<PWAParent> mPWA;
-  // Cleared by Detach(), which the host calls before it goes away.
-  widget::RemoteWindowHost* mHost = nullptr;
+  // Cleared by Detach(), which the listener calls before it goes away.
+  widget::RemoteNativeWindowListener* mListener = nullptr;
 };
 
 }  // namespace mozilla::pwa
