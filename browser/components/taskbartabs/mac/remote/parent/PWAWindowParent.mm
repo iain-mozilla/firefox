@@ -11,6 +11,18 @@ namespace mozilla::pwa {
 
 PWAWindowParent::PWAWindowParent(PWAParent* aPWA) : mPWA(aPWA) {}
 
+PWAWindowParent::~PWAWindowParent() {
+  if (mPendingMove) {
+    CFRelease(mPendingMove);
+  }
+}
+
+static bool IsMouseMoveOrDrag(CGEventType aType) {
+  return aType == kCGEventMouseMoved || aType == kCGEventLeftMouseDragged ||
+         aType == kCGEventRightMouseDragged ||
+         aType == kCGEventOtherMouseDragged;
+}
+
 void PWAWindowParent::Attach(widget::RemoteNativeWindowListener* aListener,
                              const DesktopIntRect& aFrame,
                              const widget::RemoteWindowStyle& aStyle,
@@ -121,9 +133,51 @@ ipc::IPCResult PWAWindowParent::RecvInputEvent(nsTArray<uint8_t>&& aEventData,
   if (!event) {
     return IPC_FAIL(this, "Invalid event data");
   }
-  mListener->RemoteInputEvent(event, CGPointMake(aWindowX, aWindowY));
+
+  CGEventType type = CGEventGetType(event);
+  if (IsMouseMoveOrDrag(type)) {
+    // Keep only the latest, and handle it once the messages that have
+    // already arrived are done. A move and a drag aren't merged.
+    if (mPendingMove && CGEventGetType(mPendingMove) != type) {
+      FlushPendingMove();
+    }
+    if (mPendingMove) {
+      CFRelease(mPendingMove);
+    }
+    mPendingMove = event;
+    mPendingMovePoint = CGPointMake(aWindowX, aWindowY);
+    if (!mFlushScheduled) {
+      mFlushScheduled = true;
+      NS_DispatchToCurrentThread(
+          NewRunnableMethod("PWAWindowParent::RunScheduledFlush", this,
+                            &PWAWindowParent::RunScheduledFlush));
+    }
+    return IPC_OK();
+  }
+
+  // Anything else, such as a button release, comes after the pending move.
+  FlushPendingMove();
+  if (mListener) {
+    mListener->RemoteInputEvent(event, CGPointMake(aWindowX, aWindowY));
+  }
   CFRelease(event);
   return IPC_OK();
+}
+
+void PWAWindowParent::RunScheduledFlush() {
+  mFlushScheduled = false;
+  FlushPendingMove();
+}
+
+void PWAWindowParent::FlushPendingMove() {
+  CGEventRef event = std::exchange(mPendingMove, nullptr);
+  if (!event) {
+    return;
+  }
+  if (mListener) {
+    mListener->RemoteInputEvent(event, mPendingMovePoint);
+  }
+  CFRelease(event);
 }
 
 ipc::IPCResult PWAWindowParent::RecvMouseExited() {

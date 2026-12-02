@@ -8138,7 +8138,6 @@ void nsCocoaWindow::RemoteInputEvent(CGEventRef aEvent, CGPoint aWindowPoint) {
   if (!event) {
     return;
   }
-  REMOTE_LOG("[%p] RemoteInputEvent type=%lu", this, (unsigned long)event.type);
 
   RefPtr<nsCocoaWindow> kungFuDeathGrip(this);
   ChildView* view = [[mChildView retain] autorelease];

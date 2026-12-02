@@ -37,7 +37,7 @@ class PWAWindowParent final : public PPWAWindowParent,
  private:
   friend class PPWAWindowParent;
 
-  ~PWAWindowParent() = default;
+  ~PWAWindowParent();
 
   ipc::IPCResult RecvFrameChanged(const DesktopIntRect& aFrame);
   ipc::IPCResult RecvOcclusionChanged(const bool& aOccluded);
@@ -50,7 +50,16 @@ class PWAWindowParent final : public PPWAWindowParent,
 
   void ActorDestroy(ActorDestroyReason aWhy) override;
 
+  void FlushPendingMove();
+  void RunScheduledFlush();
+
   RefPtr<PWAParent> mPWA;
+  // The latest mouse move or drag that hasn't been handled yet. AppKit only
+  // coalesces these within one process, so the PWA sends every one, and they
+  // can arrive faster than Firefox handles them.
+  CGEventRef mPendingMove = nullptr;
+  CGPoint mPendingMovePoint = CGPointZero;
+  bool mFlushScheduled = false;
   // Cleared by Detach(), which the listener calls before it goes away.
   widget::RemoteNativeWindowListener* mListener = nullptr;
 };
