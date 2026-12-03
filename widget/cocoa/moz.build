@@ -79,11 +79,13 @@ UNIFIED_SOURCES += [
     "nsUserIdleServiceX.mm",
     "nsWidgetFactory.mm",
     "nsWindowMap.mm",
+    "RemoteWindowPresenter.mm",
     "ScreenHelperCocoa.mm",
     "TextInputHandler.mm",
     "TextRecognition.mm",
     "VibrancyManager.mm",
     "ViewRegion.mm",
+    "WindowPresenter.mm",
 ]
 
 # These files cannot be built in unified mode because they cause symbol conflicts

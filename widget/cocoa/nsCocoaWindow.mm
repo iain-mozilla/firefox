@@ -122,9 +122,6 @@ extern BOOL gSomeMenuBarPainted;
 static uint32_t sModalWindowCount = 0;
 
 LazyLogModule sCocoaLog("nsCocoaWidgets");
-static LazyLogModule sRemoteWindowLog("RemoteCocoaWindow");
-#define REMOTE_LOG(...) \
-  MOZ_LOG(sRemoteWindowLog, LogLevel::Debug, (__VA_ARGS__))
 
 extern "C" {
 // CGSPrivate.h
@@ -145,18 +142,6 @@ extern CGSConnection _CGSDefaultConnection(void);
 extern CGError CGSSetWindowTransform(CGSConnection cid, CGSWindow wid,
                                      CGAffineTransform transform);
 }
-
-// Private CoreAnimation API for showing a layer tree in another process, which
-// displays it with a CALayerHost. Chromium relies on the same API, with the
-// same connection call. (_CGSDefaultConnection jumps straight to
-// CGSMainConnectionID on macOS 26.)
-extern "C" uint32_t CGSMainConnectionID(void);
-@interface CAContext : NSObject
-+ (instancetype)contextWithCGSConnection:(uint32_t)aConnectionId
-                                 options:(NSDictionary*)aOptions;
-@property(readonly) uint32_t contextId;
-@property(retain) CALayer* layer;
-@end
 
 static void RollUpPopups(nsIRollupListener::AllowAnimations aAllowAnimations =
                              nsIRollupListener::AllowAnimations::Yes) {
@@ -221,8 +206,6 @@ static uint32_t sUniqueKeyEventId = 0;
 - (NSMenu*)contextMenu;
 
 - (void)markLayerForDisplay;
-- (CALayer*)rootCALayer;
-- (void)updateRootCALayer;
 
 #ifdef ACCESSIBILITY
 - (id<mozAccessible>)accessible;
@@ -297,28 +280,6 @@ static void PrintViewHierarchy(NSView *view)
 
 // Return native data according to aDataType
 
-// Some NSView methods (e.g. setFrame and setHidden) invalidate the view's
-// bounds in our window. However, we don't want these invalidations because
-// they are unnecessary and because they actually slow us down since we
-// block on the compositor inside drawRect.
-// When we actually need something invalidated, there will be an explicit call
-// to Invalidate from Gecko, so turning these automatic invalidations off
-// won't hurt us in the non-OMTC case.
-// The invalidations inside these NSView methods happen via a call to the
-// private method -[NSWindow _setNeedsDisplayInRect:]. Our BaseWindow
-// implementation of that method is augmented to let us ignore those calls
-// using -[BaseWindow disable/enableSetNeedsDisplay].
-static void ManipulateViewWithoutNeedingDisplay(NSView* aView,
-                                                void (^aCallback)()) {
-  BaseWindow* win = nil;
-  if ([[aView window] isKindOfClass:[BaseWindow class]]) {
-    win = (BaseWindow*)[aView window];
-  }
-  [win disableSetNeedsDisplay];
-  aCallback();
-  [win enableSetNeedsDisplay];
-}
-
 // Override to set the cursor on the mac
 void nsCocoaWindow::SetCursor(const Cursor& aCursor) {
   NS_OBJC_BEGIN_TRY_IGNORE_BLOCK;
@@ -328,22 +289,7 @@ void nsCocoaWindow::SetCursor(const Cursor& aCursor) {
   }
 
   nsIWidget::SetCursor(aCursor);
-
-  if (mRemoteNativeWindow) {
-    mRemoteNativeWindow->SetCursor(aCursor.mDefaultCursor);
-    return;
-  }
-
-  bool forceUpdate = mUpdateCursor;
-  mUpdateCursor = false;
-  if (mCustomCursorAllowed && NS_SUCCEEDED([MOZDynamicCursor.sharedInstance
-                                    setCustomCursor:aCursor
-                                  widgetScaleFactor:BackingScaleFactor()
-                                        forceUpdate:forceUpdate])) {
-    return;
-  }
-
-  [MOZDynamicCursor.sharedInstance setNonCustomCursor:aCursor];
+  mPresenter->SetCursor(aCursor);
 
   NS_OBJC_END_TRY_IGNORE_BLOCK;
 }
@@ -1458,74 +1404,9 @@ mozilla::VibrancyManager& nsCocoaWindow::EnsureVibrancyManager() {
   return *mVibrancyManager;
 }
 
-@interface NonDraggableView : NSView
-@end
-
-@implementation NonDraggableView
-- (BOOL)mouseDownCanMoveWindow {
-  return NO;
-}
-- (NSView*)hitTest:(NSPoint)aPoint {
-  return nil;
-}
-- (NSRect)_opaqueRectForWindowMoveWhenInTitlebar {
-  // In NSWindows that use NSWindowStyleMaskFullSizeContentView, NSViews which
-  // overlap the titlebar do not disable window dragging in the overlapping
-  // areas even if they return NO from mouseDownCanMoveWindow. This can have
-  // unfortunate effects: For example, dragging tabs in a browser window would
-  // move the window if those tabs are in the titlebar.
-  // macOS does not seem to offer a documented way to opt-out of the forced
-  // window dragging in the titlebar.
-  // Overriding _opaqueRectForWindowMoveWhenInTitlebar is an undocumented way
-  // of opting out of this behavior. This method was added in 10.11 and is used
-  // by some NSControl subclasses to prevent window dragging in the titlebar.
-  // The function which assembles the draggable area of the window calls
-  // _opaqueRect for the content area and _opaqueRectForWindowMoveWhenInTitlebar
-  // for the titlebar area, on all visible NSViews. The default implementation
-  // of _opaqueRect returns [self visibleRect], and the default implementation
-  // of _opaqueRectForWindowMoveWhenInTitlebar returns NSZeroRect unless it's
-  // overridden.
-  //
-  // Since this view is constructed and used such that its entire bounds is the
-  // relevant region, we just return our bounds.
-  return self.bounds;
-}
-@end
-
 void nsCocoaWindow::UpdateWindowDraggingRegion(
     const LayoutDeviceIntRegion& aRegion) {
-  // mChildView returns YES from mouseDownCanMoveWindow, so we need to put
-  // NSViews that return NO from mouseDownCanMoveWindow in the places that
-  // shouldn't be draggable. We can't do it the other way round because
-  // returning YES from mouseDownCanMoveWindow doesn't have any effect if
-  // there's a superview that returns NO.
-  if (mRemoteNativeWindow && !aRegion.IsEqual(mLastRemoteDraggableRegion)) {
-    mLastRemoteDraggableRegion = aRegion;
-    mRemoteNativeWindow->SetDraggableRegion(aRegion);
-  }
-
-  LayoutDeviceIntRegion nonDraggable;
-  nonDraggable.Sub(LayoutDeviceIntRect(0, 0, mBounds.width, mBounds.height),
-                   aRegion);
-
-  __block bool changed = false;
-
-  // Suppress calls to setNeedsDisplay during NSView geometry changes.
-  ManipulateViewWithoutNeedingDisplay(mChildView, ^() {
-    changed = mNonDraggableRegion.UpdateRegion(
-        nonDraggable, *this, mChildView.nonDraggableViewsContainer, ^() {
-          return [[NonDraggableView alloc] initWithFrame:NSZeroRect];
-        });
-  });
-
-  if (changed) {
-    // Trigger an update to the window server. This will call
-    // mouseDownCanMoveWindow.
-    // Doing this manually is only necessary because we're suppressing
-    // setNeedsDisplay calls above.
-    [[mChildView window] setMovableByWindowBackground:NO];
-    [[mChildView window] setMovableByWindowBackground:YES];
-  }
+  mPresenter->SetDraggableRegion(aRegion);
 }
 
 nsEventStatus nsCocoaWindow::DispatchAPZInputEvent(InputData& aEvent) {
@@ -2053,11 +1934,9 @@ NSEvent* gLastDragMouseDownEvent = nil;  // [strong]
     // This call will cause updateRootCALayer to be called during the upcoming
     // main thread CoreAnimation transaction. It will also trigger a transaction
     // if no transaction is currently pending.
-    if (mGeckoChild && mGeckoChild->IsRemote()) {
-      [mGeckoChild->RemoteRootLayer() setNeedsDisplay];
-    } else {
-      [mPixelHostingView.layer setNeedsDisplay];
-    }
+    CALayer* layer = mGeckoChild ? mGeckoChild->Presenter()->DisplayLayer()
+                                 : mPixelHostingView.layer;
+    [layer setNeedsDisplay];
   }
 }
 
@@ -4890,37 +4769,6 @@ nsresult nsCocoaWindow::RestoreHiDPIMode() {
 
 @end
 
-// Stands in for the off-screen PixelHostingView of a remote window: displaying
-// the remote root layer runs the main thread CoreAnimation work.
-@interface RemoteRootLayerDelegate : NSObject <CALayerDelegate> {
-  ChildView* mChildView;  // [WEAK]
-}
-- (instancetype)initWithChildView:(ChildView*)aView;
-- (void)clearChildView;
-@end
-
-@implementation RemoteRootLayerDelegate
-- (instancetype)initWithChildView:(ChildView*)aView {
-  if ((self = [super init])) {
-    mChildView = aView;
-  }
-  return self;
-}
-
-- (void)clearChildView {
-  mChildView = nil;
-}
-
-- (void)displayLayer:(CALayer*)aLayer {
-  MOZ_LOG(sRemoteWindowLog, LogLevel::Verbose, ("displayLayer"));
-  [mChildView updateRootCALayer];
-}
-
-- (id<CAAction>)actionForLayer:(CALayer*)aLayer forKey:(NSString*)aKey {
-  return (id<CAAction>)[NSNull null];
-}
-@end
-
 @implementation PixelHostingView
 - (id)initWithFrame:(NSRect)aRect {
   self = [super initWithFrame:aRect];
@@ -5133,7 +4981,7 @@ BOOL ChildViewMouseTracker::WindowAcceptsEvent(NSWindow* aWindow,
   return [aView inactiveWindowAcceptsMouseEvent:aEvent];
 }
 
-nsCocoaWindow::nsCocoaWindow(RemoteNativeWindow* aRemoteNativeWindow)
+nsCocoaWindow::nsCocoaWindow()
     : mWindow(nil),
       mDelegate(nil),
       mChildView(nil),
@@ -5147,11 +4995,17 @@ nsCocoaWindow::nsCocoaWindow(RemoteNativeWindow* aRemoteNativeWindow)
       mInNativeFullScreenMode(false),
       mIgnoreOcclusionCount(0),
       mHasStartedNativeFullscreen(false),
-      mWindowAnimationBehavior(NSWindowAnimationBehaviorDefault) {
-  mRemoteNativeWindow = aRemoteNativeWindow;
+      mWindowAnimationBehavior(NSWindowAnimationBehaviorDefault),
+      mPresenter(std::make_unique<LocalWindowPresenter>(this)) {
   // Disable automatic tabbing. We need to do this before we
   // orderFront any of our windows.
   NSWindow.allowsAutomaticWindowTabbing = NO;
+}
+
+void nsCocoaWindow::SetPresenter(UniquePtr<WindowPresenter>&& aPresenter) {
+  MOZ_ASSERT(!mWindow, "The presenter picks the NSWindow class");
+  MOZ_ASSERT(aPresenter);
+  mPresenter = std::move(aPresenter);
 }
 
 void nsCocoaWindow::DestroyNativeWindow() {
@@ -5201,7 +5055,7 @@ void nsCocoaWindow::DestroyNativeWindow() {
 nsCocoaWindow::~nsCocoaWindow() {
   NS_OBJC_BEGIN_TRY_IGNORE_BLOCK;
 
-  DetachRemoteWindow();
+  mPresenter->Detach();
   RemoveAllChildren();
   if (mWindow && mWindowMadeHere) {
     CancelAllTransitions();
@@ -5306,9 +5160,7 @@ nsresult nsCocoaWindow::Create(nsIWidget* aParent, const DesktopIntRect& aRect,
 
   [mWindow makeFirstResponder:mChildView];
 
-  if (mRemoteNativeWindow) {
-    AttachRemoteWindow();
-  }
+  mPresenter->Attach();
 
   return NS_OK;
 
@@ -5441,12 +5293,13 @@ nsresult nsCocoaWindow::CreateNativeWindow(const NSRect& aRect,
     windowClass = [BorderlessWindow class];
   }
 
+  windowClass = mPresenter->WindowClass(windowClass);
+
   // Create the window
   mWindow = [[windowClass alloc] initWithContentRect:contentRect
                                            styleMask:features
                                              backing:NSBackingStoreBuffered
                                                defer:YES];
-  mWindow.isRemote = IsRemote();
 
   // Make sure that window titles don't leak to disk in private browsing mode
   // due to macOS' resume feature.
@@ -5595,7 +5448,7 @@ void nsCocoaWindow::Destroy() {
   TearDownView();  // Safe if called twice.
   {
     MutexAutoLock lock(mCompositingLock);
-    DetachRemoteWindow();
+    mPresenter->Detach();
   }
   if (mFullscreenTransitionAnimation) {
     [mFullscreenTransitionAnimation stopAnimation];
@@ -5797,15 +5650,7 @@ void nsCocoaWindow::Show(bool aState) {
       mParent ? (NSWindow*)mParent->GetNativeData(NS_NATIVE_WINDOW) : nil;
 
   if (aState && !mBounds.IsEmpty()) {
-    // If we had set the activationPolicy to accessory, then right now we won't
-    // have a dock icon. Make sure that we undo that and show a dock icon now
-    // that we're going to show a window. A window that another process shows
-    // doesn't count: it has its own app.
-    if (NSApp.activationPolicy != NSApplicationActivationPolicyRegular &&
-        !mWindow.isRemote) {
-      NSApp.activationPolicy = NSApplicationActivationPolicyRegular;
-      PR_SetEnv("MOZ_APP_NO_DOCK=");
-    }
+    mPresenter->WillShow();
 
     // Don't try to show a popup when the parent isn't visible or is minimized.
     if (mWindowType == WindowType::Popup && nativeParentWindow) {
@@ -5929,11 +5774,8 @@ void nsCocoaWindow::Show(bool aState) {
       // We don't want most alwaysontop / alert windows to pull focus when
       // they're opened, as these tend to be for peripheral indicators and
       // displays.
-      if ((mAlwaysOnTop && mPiPType != PiPType::DocumentPiP) || mIsAlert) {
-        [mWindow orderFront:nil];
-      } else {
-        [mWindow makeKeyAndOrderFront:nil];
-      }
+      mPresenter->OrderFront(
+          !((mAlwaysOnTop && mPiPType != PiPType::DocumentPiP) || mIsAlert));
       NS_OBJC_END_TRY_IGNORE_BLOCK;
     }
     SetSupportsNativeFullscreen(savedValueForSupportsNativeFullscreen);
@@ -5964,7 +5806,7 @@ void nsCocoaWindow::Show(bool aState) {
         [(PopupWindow*)mWindow usePopover]) {
       [(PopupWindow*)mWindow closePopover];
     }
-    [mWindow orderOut:nil];
+    mPresenter->OrderOut();
     // If our popup window is a non-native context menu, tell the OS (and
     // other programs) that a menu has closed.
     if ([mWindow isKindOfClass:[PopupWindow class]] &&
@@ -6174,8 +6016,7 @@ void nsCocoaWindow::Move(const DesktopPoint& aPoint) {
   NSRect frame = mWindow.frame;
   if (frame.origin.x != coord.x ||
       frame.origin.y + frame.size.height != coord.y) {
-    [mWindow setFrameTopLeftPoint:coord];
-    RemoteSyncFrame();
+    mPresenter->SetFrameTopLeftPoint(coord);
   }
 
   NS_OBJC_END_TRY_IGNORE_BLOCK;
@@ -7102,8 +6943,7 @@ void nsCocoaWindow::DoResize(double aX, double aY, double aWidth,
   // We ignore aRepaint -- we have to call display:YES, otherwise the
   // title bar doesn't immediately get repainted and is displayed in
   // the wrong place, leading to a visual jump.
-  [mWindow setFrame:newFrame display:YES];
-  RemoteSyncFrame();
+  mPresenter->SetFrame(newFrame);
   if (ShouldUseNSPopover() && [(PopupWindow*)mWindow usePopover]) {
     [(PopupWindow*)mWindow updatePopoverContent];
     // A popover won't resize by setting the frame
@@ -7280,22 +7120,7 @@ nsresult nsCocoaWindow::SetTitle(const nsAString& aTitle) {
     return NS_OK;
   }
 
-  const nsString& strTitle = PromiseFlatString(aTitle);
-  const unichar* uniTitle = reinterpret_cast<const unichar*>(strTitle.get());
-  NSString* title = [NSString stringWithCharacters:uniTitle
-                                            length:strTitle.Length()];
-  if (mWindow.drawsContentsIntoWindowFrame) {
-    // Don't cause invalidations when the title isn't displayed.
-    [mWindow disableSetNeedsDisplay];
-    [mWindow setTitle:title];
-    [mWindow enableSetNeedsDisplay];
-  } else {
-    [mWindow setTitle:title];
-  }
-
-  if (mRemoteNativeWindow) {
-    mRemoteNativeWindow->SetTitle(aTitle);
-  }
+  mPresenter->SetTitle(aTitle);
 
   return NS_OK;
 
@@ -7359,7 +7184,7 @@ void nsCocoaWindow::ReportMoveEvent() {
   mInReportMoveEvent = true;
 
   UpdateBounds();
-  RemoteSyncFrame();
+  mPresenter->FrameChanged();
 
   // The zoomed state can change when we're moving, in which case we need to
   // update our internal mSizeMode. This can happen either if we're maximized
@@ -7506,18 +7331,7 @@ void nsCocoaWindow::SetFocus(Raise aRaise,
   if (!mWindow) return;
 
   if (aRaise == Raise::Yes && (mWindow.isVisible || mWindow.isMiniaturized)) {
-    if (mWindow.isMiniaturized) {
-      [mWindow deminiaturize:nil];
-    }
-    [mWindow makeKeyAndOrderFront:nil];
-    // AppKit will not make a window key while its application is inactive, so
-    // the call above cannot honour Raise::Yes from the background, and the
-    // cooperative -activate is refused for a background application. Reaching
-    // here already means BrowsingContext::CanFocusCheck granted the raise.
-    if (StaticPrefs::mozilla_widget_raise_on_setfocus_AtStartup() &&
-        !NSApp.isActive && !IsRemote()) {
-      [NSApp activateIgnoringOtherApps:YES];
-    }
+    mPresenter->BringToFront();
   }
 }
 
@@ -7840,8 +7654,7 @@ void nsCocoaWindow::SetCustomTitlebar(bool aState) {
   NS_OBJC_BEGIN_TRY_IGNORE_BLOCK;
 
   if (mWindow) {
-    mWindow.drawsContentsIntoWindowFrame = aState;
-    RemoteSyncStyle();
+    mPresenter->SetCustomTitlebar(aState);
   }
 
   NS_OBJC_END_TRY_IGNORE_BLOCK;
@@ -7894,337 +7707,6 @@ bool nsCocoaWindow::GetEditCommands(NativeKeyBindingsType aType,
   NativeKeyBindings* keyBindings = NativeKeyBindings::GetInstance(aType);
   keyBindings->GetEditCommands(aEvent, writingMode, aCommands);
   return true;
-}
-
-already_AddRefed<nsIWidget> mozilla::widget::CreateRemoteTopLevelWindow(
-    RemoteNativeWindow* aNativeWindow) {
-  nsCOMPtr<nsIWidget> window = new nsCocoaWindow(aNativeWindow);
-  return window.forget();
-}
-
-RemoteWindowStyle nsCocoaWindow::CurrentRemoteStyle() const {
-  RemoteWindowStyle style;
-  style.mStyleMask = mWindow.styleMask;
-  style.mTitlebarAppearsTransparent = mWindow.titlebarAppearsTransparent;
-  style.mTitleHidden = mWindow.titleVisibility == NSWindowTitleHidden;
-  style.mDrawsContentsIntoWindowFrame = mWindow.drawsContentsIntoWindowFrame;
-  return style;
-}
-
-void nsCocoaWindow::AttachRemoteWindow() {
-  NS_OBJC_BEGIN_TRY_IGNORE_BLOCK;
-
-  MOZ_ASSERT(mRemoteNativeWindow && mWindow && mChildView);
-
-  CALayer* contentRoot = mChildView.rootCALayer;
-  [contentRoot removeFromSuperlayer];
-
-  // A CALayerHost doesn't pass its view's flip on to the hosted layer tree, so
-  // flip the geometry here, as PixelHostingView's backing layer would be. This
-  // only affects where sublayers go; their contents still draw the right way
-  // up.
-  mRemoteRootLayer = [[CALayer layer] retain];
-  mRemoteRootLayer.anchorPoint = CGPointZero;
-  mRemoteRootLayer.position = CGPointZero;
-  mRemoteRootLayer.contentsGravity = kCAGravityTopLeft;
-  mRemoteRootLayer.masksToBounds = YES;
-  mRemoteRootLayer.geometryFlipped = YES;
-  mRemoteRootLayerDelegate =
-      [[RemoteRootLayerDelegate alloc] initWithChildView:mChildView];
-  mRemoteRootLayer.delegate = mRemoteRootLayerDelegate;
-  [mRemoteRootLayer addSublayer:contentRoot];
-  UpdateRemoteRootLayerBounds();
-
-  CAContext* context = [CAContext contextWithCGSConnection:CGSMainConnectionID()
-                                                   options:@{}];
-  context.layer = mRemoteRootLayer;
-  mRemoteLayerContext = [context retain];
-
-  mLastRemoteFrame = nsCocoaUtils::CocoaRectToGeckoRect(mWindow.frame);
-  mLastRemoteStyle = CurrentRemoteStyle();
-  REMOTE_LOG("[%p] Attach frame=%s context=%u", this,
-             ToString(mLastRemoteFrame).c_str(), context.contextId);
-  mRemoteNativeWindow->Attach(this, mLastRemoteFrame, mLastRemoteStyle,
-                              context.contextId);
-
-  NS_OBJC_END_TRY_IGNORE_BLOCK;
-}
-
-void nsCocoaWindow::DetachRemoteWindow() {
-  NS_OBJC_BEGIN_TRY_IGNORE_BLOCK;
-
-  if (!mRemoteNativeWindow) {
-    return;
-  }
-  RefPtr<RemoteNativeWindow> nativeWindow = std::move(mRemoteNativeWindow);
-  nativeWindow->Detach();
-
-  [(RemoteRootLayerDelegate*)mRemoteRootLayerDelegate clearChildView];
-  [(CAContext*)mRemoteLayerContext setLayer:nil];
-  [mRemoteLayerContext release];
-  mRemoteLayerContext = nil;
-  mRemoteRootLayer.delegate = nil;
-  [mRemoteRootLayer release];
-  mRemoteRootLayer = nil;
-  [mRemoteRootLayerDelegate release];
-  mRemoteRootLayerDelegate = nil;
-
-  NS_OBJC_END_TRY_IGNORE_BLOCK;
-}
-
-void nsCocoaWindow::UpdateRemoteRootLayerBounds() {
-  if (!mRemoteRootLayer || !mWindow) {
-    return;
-  }
-  NSSize size = mWindow.childViewFrameRectForCurrentBounds.size;
-  mRemoteRootLayer.bounds = CGRectMake(0, 0, size.width, size.height);
-}
-
-void nsCocoaWindow::RemoteSyncFrame() {
-  if (!mRemoteRootLayer || !mWindow || mApplyingRemoteFrame) {
-    return;
-  }
-  DesktopIntRect frame = nsCocoaUtils::CocoaRectToGeckoRect(mWindow.frame);
-  if (frame == mLastRemoteFrame) {
-    return;
-  }
-  mLastRemoteFrame = frame;
-  REMOTE_LOG("[%p] SetFrame %s", this, ToString(frame).c_str());
-  mRemoteNativeWindow->SetFrame(frame);
-}
-
-void nsCocoaWindow::RemoteSyncStyle() {
-  if (!mRemoteRootLayer || !mWindow) {
-    return;
-  }
-  RemoteWindowStyle style = CurrentRemoteStyle();
-  if (style == mLastRemoteStyle) {
-    return;
-  }
-  mLastRemoteStyle = style;
-  mRemoteNativeWindow->SetStyle(style);
-  UpdateRemoteRootLayerBounds();
-}
-
-void nsCocoaWindow::RemoteOrderRequested(bool aShow, bool aActivate) {
-  if (!mRemoteNativeWindow || !mWindow) {
-    return;
-  }
-  bool changed = mWindow.remoteVisible != aShow;
-  mWindow.remoteVisible = aShow;
-  REMOTE_LOG("[%p] Show show=%d activate=%d", this, aShow, aActivate);
-  if (aShow) {
-    RemoteSyncStyle();
-    RemoteSyncFrame();
-  }
-  mRemoteNativeWindow->Show(aShow, aActivate);
-  if (changed) {
-    // AppKit reports occlusion changes asynchronously; so do we.
-    NS_DispatchToCurrentThread(
-        NewRunnableMethod("nsCocoaWindow::DispatchOcclusionEvent", this,
-                          &nsCocoaWindow::DispatchOcclusionEvent));
-  }
-}
-
-void nsCocoaWindow::RemoteFrameChanged(const DesktopIntRect& aFrame) {
-  NS_OBJC_BEGIN_TRY_IGNORE_BLOCK;
-
-  if (!mWindow) {
-    return;
-  }
-  mLastRemoteFrame = aFrame;
-  REMOTE_LOG("[%p] RemoteFrameChanged %s", this, ToString(aFrame).c_str());
-  NSRect frame = nsCocoaUtils::GeckoRectToCocoaRect(aFrame);
-  NSRect oldFrame = mWindow.frame;
-  if (NSEqualRects(frame, oldFrame)) {
-    return;
-  }
-
-  AutoRestore<bool> applying(mApplyingRemoteFrame);
-  mApplyingRemoteFrame = true;
-  [mWindow setFrame:frame display:NO];
-
-  // In case AppKit didn't notify us about the frame change of a window that
-  // isn't on screen.
-  if (mBounds != nsCocoaUtils::CocoaRectToGeckoRectDevPix(
-                     mWindow.frame, BackingScaleFactor())) {
-    if (NSEqualSizes(frame.size, oldFrame.size)) {
-      ReportMoveEvent();
-    } else {
-      CocoaWindowDidResize();
-    }
-  }
-
-  NS_OBJC_END_TRY_IGNORE_BLOCK;
-}
-
-void nsCocoaWindow::RemoteOcclusionChanged(bool aOccluded) {
-  if (!mWindow || mWindow.remoteOccluded == aOccluded) {
-    return;
-  }
-  mWindow.remoteOccluded = aOccluded;
-  REMOTE_LOG("[%p] RemoteOcclusionChanged %d", this, aOccluded);
-  DispatchOcclusionEvent();
-}
-
-void nsCocoaWindow::RemoteKeyStateChanged(bool aIsKey) {
-  NS_OBJC_BEGIN_TRY_IGNORE_BLOCK;
-
-  if (!mWindow || mWindow.remoteKey == aIsKey) {
-    return;
-  }
-  mWindow.remoteKey = aIsKey;
-  REMOTE_LOG("[%p] RemoteKeyStateChanged %d", this, aIsKey);
-
-  // Run the same observers as for a window that is on screen; the window map
-  // turns these into Gecko activation events.
-  RefPtr<nsCocoaWindow> kungFuDeathGrip(this);
-  NSNotificationCenter* center = NSNotificationCenter.defaultCenter;
-  if (aIsKey) {
-    [center postNotificationName:NSWindowDidBecomeKeyNotification
-                          object:mWindow];
-    [center postNotificationName:NSWindowDidBecomeMainNotification
-                          object:mWindow];
-  } else {
-    [center postNotificationName:NSWindowDidResignKeyNotification
-                          object:mWindow];
-    [center postNotificationName:NSWindowDidResignMainNotification
-                          object:mWindow];
-  }
-  DispatchOcclusionEvent();
-
-  NS_OBJC_END_TRY_IGNORE_BLOCK;
-}
-
-void nsCocoaWindow::RemoteCloseRequested() {
-  if (nsIWidgetListener* listener = GetWidgetListener()) {
-    listener->RequestWindowClose(this);
-  }
-}
-
-void nsCocoaWindow::RemoteLiveResizeChanged(bool aInLiveResize) {
-  if (aInLiveResize) {
-    NotifyLiveResizeStarted();
-  } else {
-    NotifyLiveResizeStopped();
-  }
-}
-
-void nsCocoaWindow::RemoteInputEvent(CGEventRef aEvent, CGPoint aWindowPoint) {
-  NS_OBJC_BEGIN_TRY_IGNORE_BLOCK;
-
-  if (!mWindow || !mChildView) {
-    return;
-  }
-
-  CGEventType type = CGEventGetType(aEvent);
-  bool isKeyEvent = type == kCGEventKeyDown || type == kCGEventKeyUp ||
-                    type == kCGEventFlagsChanged;
-  if (!isKeyEvent) {
-    // Place the event relative to our frame, which can lag behind the remote
-    // window's frame, and drop the remote process's window number.
-    NSPoint screenPoint = nsCocoaUtils::ConvertPointToScreen(
-        mWindow, NSPointFromCGPoint(aWindowPoint));
-    CGEventSetLocation(
-        aEvent, CGPointMake(screenPoint.x,
-                            nsCocoaUtils::FlippedScreenY(screenPoint.y)));
-    CGEventSetIntegerValueField(aEvent, kCGMouseEventWindowUnderMousePointer,
-                                0);
-    CGEventSetIntegerValueField(
-        aEvent, kCGMouseEventWindowUnderMousePointerThatCanHandleThisEvent, 0);
-  }
-
-  NSEvent* event = [NSEvent eventWithCGEvent:aEvent];
-  if (!event) {
-    return;
-  }
-
-  RefPtr<nsCocoaWindow> kungFuDeathGrip(this);
-  ChildView* view = [[mChildView retain] autorelease];
-  switch (event.type) {
-    case NSEventTypeLeftMouseDown:
-      [view mouseDown:event];
-      break;
-    case NSEventTypeLeftMouseUp:
-      [view mouseUp:event];
-      break;
-    case NSEventTypeLeftMouseDragged:
-      [view mouseDragged:event];
-      break;
-    case NSEventTypeRightMouseDown:
-      [view rightMouseDown:event];
-      break;
-    case NSEventTypeRightMouseUp:
-      [view rightMouseUp:event];
-      break;
-    case NSEventTypeRightMouseDragged:
-      [view rightMouseDragged:event];
-      break;
-    case NSEventTypeOtherMouseDown:
-      [view otherMouseDown:event];
-      break;
-    case NSEventTypeOtherMouseUp:
-      [view otherMouseUp:event];
-      break;
-    case NSEventTypeOtherMouseDragged:
-      [view otherMouseDragged:event];
-      break;
-    case NSEventTypeMouseMoved:
-      // ChildViewMouseTracker finds windows by asking the window server what
-      // is under the mouse, which never finds a window that isn't on screen.
-      ChildViewMouseTracker::sWindowUnderMouse = mWindow;
-      ChildViewMouseTracker::ReEvaluateMouseEnterState(event);
-      [ChildViewMouseTracker::sLastMouseEventView handleMouseMoved:event];
-      break;
-    case NSEventTypeScrollWheel:
-      [view scrollWheel:event];
-      break;
-    case NSEventTypeMagnify:
-      [view magnifyWithEvent:event];
-      break;
-    case NSEventTypeSmartMagnify:
-      [view smartMagnifyWithEvent:event];
-      break;
-    case NSEventTypeRotate:
-      [view rotateWithEvent:event];
-      break;
-    case NSEventTypeSwipe:
-      [view swipeWithEvent:event];
-      break;
-    case NSEventTypeKeyDown:
-      if (!(event.modifierFlags & NSEventModifierFlagCommand) ||
-          ![view performKeyEquivalent:event]) {
-        [view keyDown:event];
-      }
-      break;
-    case NSEventTypeKeyUp:
-      [view keyUp:event];
-      break;
-    case NSEventTypeFlagsChanged:
-      [view flagsChanged:event];
-      break;
-    default:
-      break;
-  }
-
-  NS_OBJC_END_TRY_IGNORE_BLOCK;
-}
-
-void nsCocoaWindow::RemoteMouseExited() {
-  if (ChildViewMouseTracker::sWindowUnderMouse == mWindow) {
-    ChildViewMouseTracker::sWindowUnderMouse = nil;
-    ChildViewMouseTracker::ReEvaluateMouseEnterState(nil);
-  }
-}
-
-void nsCocoaWindow::RemoteDisconnected() {
-  DetachRemoteWindow();
-  NS_DispatchToCurrentThread(NS_NewRunnableFunction(
-      "nsCocoaWindow::RemoteDisconnected", [self = RefPtr{this}] {
-        if (nsIWidgetListener* listener = self->GetWidgetListener()) {
-          listener->RequestWindowClose(self);
-        }
-      }));
 }
 
 already_AddRefed<nsIWidget> nsIWidget::CreateTopLevelWindow() {
@@ -8365,8 +7847,7 @@ void nsCocoaWindow::CocoaWindowDidResize() {
   // It's important to update our bounds before we trigger any listeners. This
   // ensures that our bounds are correct when GetScreenBounds is called.
   UpdateBounds();
-  UpdateRemoteRootLayerBounds();
-  RemoteSyncFrame();
+  mPresenter->FrameChanged();
 
   if (mCompositorWidgetDelegate) {
     auto deviceIntRect = GetClientBounds();
@@ -9060,93 +8541,7 @@ static NSVisualEffectView* CreateVibrancyView(NSRect aFrame,
 }
 
 - (BOOL)isVisibleOrBeingShown {
-  return (self.isRemote ? self.remoteVisible : [super isVisible]) ||
-         self.isBeingShown;
-}
-
-- (BOOL)isVisible {
-  return self.isRemote ? self.remoteVisible : [super isVisible];
-}
-
-- (BOOL)isKeyWindow {
-  return self.isRemote ? self.remoteKey : [super isKeyWindow];
-}
-
-- (BOOL)isMainWindow {
-  return self.isRemote ? self.remoteKey : [super isMainWindow];
-}
-
-- (NSWindowOcclusionState)occlusionState {
-  if (!self.isRemote) {
-    return [super occlusionState];
-  }
-  return self.remoteVisible && !self.remoteOccluded
-             ? NSWindowOcclusionStateVisible
-             : 0;
-}
-
-- (void)remoteOrder:(BOOL)aShow activate:(BOOL)aActivate {
-  if ([self.delegate isKindOfClass:[WindowDelegate class]]) {
-    if (nsCocoaWindow* geckoWindow =
-            static_cast<WindowDelegate*>(self.delegate).geckoWidget) {
-      geckoWindow->RemoteOrderRequested(aShow, aActivate);
-    }
-  }
-}
-
-- (void)orderWindow:(NSWindowOrderingMode)aPlace relativeTo:(NSInteger)aOther {
-  if (self.isRemote) {
-    [self remoteOrder:aPlace != NSWindowOut activate:NO];
-    return;
-  }
-  [super orderWindow:aPlace relativeTo:aOther];
-}
-
-- (void)orderFront:(id)aSender {
-  if (self.isRemote) {
-    [self remoteOrder:YES activate:NO];
-    return;
-  }
-  [super orderFront:aSender];
-}
-
-- (void)orderFrontRegardless {
-  if (self.isRemote) {
-    [self remoteOrder:YES activate:NO];
-    return;
-  }
-  [super orderFrontRegardless];
-}
-
-- (void)orderOut:(id)aSender {
-  if (self.isRemote) {
-    [self remoteOrder:NO activate:NO];
-    return;
-  }
-  [super orderOut:aSender];
-}
-
-- (void)makeKeyAndOrderFront:(id)aSender {
-  if (self.isRemote) {
-    [self remoteOrder:YES activate:YES];
-    return;
-  }
-  [super makeKeyAndOrderFront:aSender];
-}
-
-- (void)makeKeyWindow {
-  if (self.isRemote) {
-    [self remoteOrder:self.remoteVisible activate:YES];
-    return;
-  }
-  [super makeKeyWindow];
-}
-
-- (void)makeMainWindow {
-  if (self.isRemote) {
-    return;
-  }
-  [super makeMainWindow];
+  return [super isVisible] || self.isBeingShown;
 }
 
 - (void)setIsAnimationSuppressed:(BOOL)aValue {

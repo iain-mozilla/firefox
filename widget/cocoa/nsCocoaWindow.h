@@ -12,11 +12,12 @@
 #include <dlfcn.h>
 #include <queue>
 #include "ViewRegion.h"
+#include "WindowPresenter.h"
 #include "mozView.h"
 #include "mozilla/RefPtr.h"
+#include "mozilla/UniquePtr.h"
 #include "mozilla/layers/NativeLayerRootRemoteMacChild.h"
 #include "mozilla/layers/NativeLayerRootRemoteMacParent.h"
-#include "mozilla/widget/RemoteCocoaWindow.h"
 #include "nsCocoaUtils.h"
 #include "nsIWidget.h"
 #include "nsTouchBar.h"
@@ -32,6 +33,7 @@ enum class NativeKeyBindingsType : uint8_t;
 class VibrancyManager;
 namespace widget {
 class PlatformCompositorWidgetDelegate;
+class RemoteWindowPresenter;
 class TextInputHandler;
 }  // namespace widget
 }  // namespace mozilla
@@ -86,15 +88,6 @@ class TextInputHandler;
 - (void)removeTrackingArea;
 
 @property(nonatomic) BOOL isBeingShown;
-
-// Set when the window is displayed by another process through a
-// RemoteNativeWindow. The window is then never ordered on screen; ordering
-// requests are forwarded to the remote window, and the visibility, key and
-// occlusion getters report the state of the remote window instead.
-@property(nonatomic) BOOL isRemote;
-@property(nonatomic) BOOL remoteVisible;
-@property(nonatomic) BOOL remoteKey;
-@property(nonatomic) BOOL remoteOccluded;
 - (BOOL)isVisibleOrBeingShown;
 
 - (void)setIsAnimationSuppressed:(BOOL)aValue;
@@ -223,15 +216,23 @@ class TextInputHandler;
 - (void)windowMainStateChanged;
 @end
 
-class nsCocoaWindow final : public nsIWidget,
-                            public mozilla::widget::RemoteNativeWindowListener {
+class nsCocoaWindow final : public nsIWidget {
  private:
   friend class nsChildView;
+  friend class mozilla::widget::LocalWindowPresenter;
+  friend class mozilla::widget::RemoteWindowPresenter;
   typedef nsIWidget Inherited;
 
  public:
-  explicit nsCocoaWindow(
-      mozilla::widget::RemoteNativeWindow* aRemoteNativeWindow = nullptr);
+  nsCocoaWindow();
+
+  // Replaces the LocalWindowPresenter that shows the window. Must be called
+  // before Create().
+  void SetPresenter(
+      mozilla::UniquePtr<mozilla::widget::WindowPresenter>&& aPresenter);
+  mozilla::widget::WindowPresenter* Presenter() const {
+    return mPresenter.get();
+  }
 
   // Check if this window should use NSPopover for popup/menu display
   bool ShouldUseNSPopover() const;
@@ -510,23 +511,9 @@ class nsCocoaWindow final : public nsIWidget,
 
   NSWindow* GetCocoaWindow() { return [[mWindow retain] autorelease]; }
 
-  bool IsRemote() const { return !!mRemoteNativeWindow; }
-  // Unlike IsRemote(), stays true after the PWA process has gone.
   bool IsShownInAnotherProcess() const override {
-    return mWindow && mWindow.isRemote;
+    return mPresenter->IsShownInAnotherProcess();
   }
-  CALayer* RemoteRootLayer() const { return mRemoteRootLayer; }
-  void RemoteOrderRequested(bool aShow, bool aActivate);
-
-  // RemoteNativeWindowListener
-  void RemoteFrameChanged(const DesktopIntRect& aFrame) override;
-  void RemoteOcclusionChanged(bool aOccluded) override;
-  void RemoteKeyStateChanged(bool aIsKey) override;
-  void RemoteCloseRequested() override;
-  void RemoteLiveResizeChanged(bool aInLiveResize) override;
-  void RemoteInputEvent(CGEventRef aEvent, CGPoint aWindowPoint) override;
-  void RemoteMouseExited() override;
-  void RemoteDisconnected() override;
 
   void SetMenuBar(RefPtr<nsMenuBarX>&& aMenuBar);
   already_AddRefed<nsMenuBarX> GetMenuBar();
@@ -764,23 +751,8 @@ class nsCocoaWindow final : public nsIWidget,
   // middle of a native fullscreen transition.
   static nsCocoaWindow* sWindowInNativeTransition;
 
-  void AttachRemoteWindow();
-  void DetachRemoteWindow();
-  void RemoteSyncFrame();
-  void RemoteSyncStyle();
-  void UpdateRemoteRootLayerBounds();
-  mozilla::widget::RemoteWindowStyle CurrentRemoteStyle() const;
-
-  RefPtr<mozilla::widget::RemoteNativeWindow> mRemoteNativeWindow;
-  // The root of the layer tree that the remote process displays; it hosts
-  // mChildView's root CALayer in place of the off-screen PixelHostingView.
-  CALayer* mRemoteRootLayer = nil;    // [STRONG]
-  id mRemoteRootLayerDelegate = nil;  // [STRONG]
-  id mRemoteLayerContext = nil;       // CAContext [STRONG]
-  DesktopIntRect mLastRemoteFrame;
-  mozilla::widget::RemoteWindowStyle mLastRemoteStyle;
-  LayoutDeviceIntRegion mLastRemoteDraggableRegion;
-  bool mApplyingRemoteFrame = false;
+  // Never null.
+  mozilla::UniquePtr<mozilla::widget::WindowPresenter> mPresenter;
 
   // This function returns true if the caller has been able to claim the sole
   // permission to start a native transition. It must be followed by a call

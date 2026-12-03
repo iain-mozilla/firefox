@@ -224,6 +224,8 @@ class WidgetRenderingContext;
 - (NSView*)vibrancyViewsContainer;
 - (NSView*)nonDraggableViewsContainer;
 - (NSView*)pixelHostingView;
+- (CALayer*)rootCALayer;
+- (void)updateRootCALayer;
 
 - (void)viewWillStartLiveResize;
 - (void)viewDidEndLiveResize;
