@@ -2,7 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-import { AppConstants } from "resource://gre/modules/AppConstants.sys.mjs";
 import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
 
 let lazy = {};
@@ -51,7 +50,7 @@ export const TaskbarTabsChrome = {
     // Hide fxa in the hamburger menu
     document.documentElement.setAttribute("fxadisabled", true);
 
-    if (lazy.headerVersion >= 1 && AppConstants.platform === "win") {
+    if (lazy.headerVersion >= 1) {
       initSiteIdentityHeader(aWindow, Math.min(lazy.headerVersion, 2));
       if (lazy.headerVersion >= 2) {
         lazy.TaskbarTabsMenu.init(aWindow);
