@@ -1,0 +1,122 @@
+#!/bin/zsh
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+# Makes a PWA app for a website from the prototype's PWA.app, next to the
+# prototype's Firefox (the app finds Firefox there). Open it from Finder, the
+# Dock or `open`. On its first launch, Firefox creates a Taskbar Tab for it.
+#
+# Usage: browser/components/taskbartabs/mac/tools/make-pwa.sh [options] <url>
+#   --name NAME      App name. Default: the manifest's name, or the page title.
+#   --profile PATH   Profile that Firefox uses if the app has to start it.
+#                    Default: artifacts/pwa-profile.
+#   --no-profile     Let Firefox pick its default profile instead.
+#   --no-icon        Keep the generic icon.
+#
+# Uses $MOZ_OBJDIR if it's set, else asks mach for the object directory.
+set -e
+TOOLS="${0:A:h}"
+cd "$TOOLS/../../../../.."
+if [ -n "$MOZ_OBJDIR" ]; then
+  OBJDIR="${MOZ_OBJDIR:A}"
+else
+  OBJDIR=$(./mach environment --format json 2>/dev/null |
+    python3 -I -c 'import json, sys; print(json.load(sys.stdin)["topobjdir"])') || true
+fi
+if [ -z "$OBJDIR" ]; then
+  echo "Couldn't find the object directory; set MOZ_OBJDIR." >&2
+  exit 1
+fi
+DIST="$OBJDIR/dist"
+TEMPLATE="$DIST/PWA.app"
+LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+
+name=""
+profile="$PWD/artifacts/pwa-profile"
+want_icon=1
+url=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --name) name="$2"; shift 2 ;;
+    --profile) profile="${2:A}"; shift 2 ;;
+    --no-profile) profile=""; shift ;;
+    --no-icon) want_icon=0; shift ;;
+    -*) echo "Unknown option $1" >&2; exit 1 ;;
+    *) url="$1"; shift ;;
+  esac
+done
+
+if [ -z "$url" ]; then
+  echo "Usage: $0 [--name NAME] [--profile PATH | --no-profile] [--no-icon] <url>" >&2
+  exit 1
+fi
+case "$url" in
+  http://*|https://*) ;;
+  *) echo "The URL must start with http:// or https://" >&2; exit 1 ;;
+esac
+if [ ! -d "$TEMPLATE" ]; then
+  echo "$TEMPLATE is missing; run ./mach build first." >&2
+  exit 1
+fi
+
+# Downloaded files are untrusted, so they go in their own directory.
+downloads=$(mktemp -d /tmp/make-pwa.XXXXXX)
+trap 'rm -rf "$downloads"' EXIT
+
+info=$(python3 -I "$TOOLS/fetch-app-info.py" "$url" "$downloads")
+field() {
+  python3 -I -c 'import json, sys; print(json.loads(sys.argv[1]).get(sys.argv[2]) or "")' "$info" "$1"
+}
+[ -n "$name" ] || name=$(field name)
+start_url=$(field start_url)
+icon_file=$(field icon)
+
+host=$(python3 -I -c 'import sys, urllib.parse; print(urllib.parse.urlsplit(sys.argv[1]).hostname)' "$start_url")
+bundle_id="org.mozilla.pwa.$host"
+app="$DIST/${name//[\/:]/-}.app"
+
+if [ -e "$app" ]; then
+  if ! plutil -extract MozPWAURL raw "$app/Contents/Info.plist" >/dev/null 2>&1; then
+    echo "$app exists and isn't a PWA app, so it wasn't replaced." >&2
+    exit 1
+  fi
+  rm -rf "$app"
+fi
+ditto "$TEMPLATE" "$app"
+
+info_plist="$app/Contents/Info.plist"
+plutil -replace CFBundleIdentifier -string "$bundle_id" "$info_plist"
+plutil -replace CFBundleName -string "$name" "$info_plist"
+plutil -replace CFBundleDisplayName -string "$name" "$info_plist"
+plutil -replace MozPWAURL -string "$start_url" "$info_plist"
+if [ -n "$profile" ]; then
+  plutil -replace MozProfilePath -string "$profile" "$info_plist"
+fi
+
+icon_note="generic"
+if [ "$want_icon" = 1 ] && [ -n "$icon_file" ]; then
+  png="$downloads/icon.png"
+  if sips -s format png "$icon_file" --out "$png" >/dev/null 2>&1 &&
+     sips -Z 512 "$png" >/dev/null 2>&1 &&
+     sips --padToHeightWidth 512 512 "$png" >/dev/null 2>&1 &&
+     mkdir -p "$app/Contents/Resources" &&
+     sips -s format icns "$png" --out "$app/Contents/Resources/AppIcon.icns" >/dev/null 2>&1; then
+    plutil -replace CFBundleIconFile -string AppIcon "$info_plist"
+    icon_note="from the site"
+  else
+    echo "Couldn't convert the site's icon, so the app keeps the generic one." >&2
+  fi
+fi
+
+# Sign the whole bundle, so its Info.plist and icon are sealed too.
+codesign --force --sign - "$app" >/dev/null 2>&1
+"$LSREGISTER" -f "$app"
+
+echo "Made $app"
+echo "  Name:      $name"
+echo "  Start URL: $start_url"
+echo "  Bundle ID: $bundle_id"
+echo "  Profile:   ${profile:-Firefox's default}"
+echo "  Icon:      $icon_note"
+echo "Open it with: open \"$app\""
