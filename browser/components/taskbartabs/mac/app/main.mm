@@ -46,6 +46,7 @@ static void LaunchFirefoxInBackground(NSURL* aAppURL, NSString* aProfilePath) {
   configuration.activates = NO;
   configuration.addsToRecentItems = NO;
   configuration.promptsUserIfNeeded = NO;
+  configuration.createsNewApplicationInstance = YES;
   [NSWorkspace.sharedWorkspace
       openApplicationAtURL:aAppURL
              configuration:configuration
@@ -56,16 +57,39 @@ static void LaunchFirefoxInBackground(NSURL* aAppURL, NSString* aProfilePath) {
          }];
 }
 
+// Returns the Firefox app to use: the bundle's MozFirefoxPath, else the app
+// this bundle is inside, else NightlyDebug.app next to this bundle.
+static NSString* FirefoxAppPath(NSBundle* aBundle) {
+  if (NSString* path = [aBundle objectForInfoDictionaryKey:@"MozFirefoxPath"]) {
+    return path;
+  }
+  NSString* parentPath = aBundle.bundlePath.stringByDeletingLastPathComponent;
+  if ([parentPath.lastPathComponent isEqualToString:@"MacOS"]) {
+    return parentPath.stringByDeletingLastPathComponent
+        .stringByDeletingLastPathComponent;
+  }
+  return [parentPath stringByAppendingPathComponent:@"NightlyDebug.app"];
+}
+
+static bool IsAppRunning(NSURL* aAppURL) {
+  NSString* path = aAppURL.URLByResolvingSymlinksInPath.path;
+  for (NSRunningApplication* app in NSWorkspace.sharedWorkspace
+           .runningApplications) {
+    if ([app.bundleURL.URLByResolvingSymlinksInPath.path
+            isEqualToString:path]) {
+      return true;
+    }
+  }
+  return false;
+}
+
 int main(int argc, char* argv[]) {
-  NSString* bundlePath = [[[NSBundle mainBundle] bundleURL] path];
-  NSString* parentPath = [bundlePath stringByDeletingLastPathComponent];
-  NSString* firefoxAppPath =
-      [parentPath stringByAppendingPathComponent:@"NightlyDebug.app"];
+  NSBundle* bundle = [NSBundle mainBundle];
+  NSString* firefoxAppPath = FirefoxAppPath(bundle);
   NSString* firefoxPath =
       [firefoxAppPath stringByAppendingPathComponent:@"Contents/MacOS/firefox"];
 
-  const char* firefoxCStr =
-      [firefoxPath cStringUsingEncoding:NSASCIIStringEncoding];
+  const char* firefoxCStr = firefoxPath.fileSystemRepresentation;
 
   NSLog(@"Using firefox at %s", firefoxCStr);
   auto bootstrapResult = GetBootstrap(firefoxCStr);
@@ -81,7 +105,6 @@ int main(int argc, char* argv[]) {
   // MozTaskbarTabID, -url <url> or MozPWAURL, and -profile <path> or
   // MozProfilePath. Firefox finds the Taskbar Tab by ID, then by URL, and
   // creates one for a URL without one.
-  NSBundle* bundle = [NSBundle mainBundle];
   NSString* taskbarTabId =
       ArgumentValue(argc, argv, "-taskbar-tab")
           ?: [bundle objectForInfoDictionaryKey:@"MozTaskbarTabID"];
@@ -94,12 +117,7 @@ int main(int argc, char* argv[]) {
   // Opening Firefox while it's running would show a browser window, so only
   // launch it if it isn't. XRE_InitPWAProcess waits for it to start.
   NSURL* firefoxAppURL = [NSURL fileURLWithPath:firefoxAppPath];
-  NSString* firefoxBundleId =
-      [NSBundle bundleWithURL:firefoxAppURL].bundleIdentifier;
-  if (firefoxBundleId &&
-      ![NSRunningApplication
-           runningApplicationsWithBundleIdentifier:firefoxBundleId]
-           .count) {
+  if (!IsAppRunning(firefoxAppURL)) {
     LaunchFirefoxInBackground(firefoxAppURL, profilePath);
   }
 
