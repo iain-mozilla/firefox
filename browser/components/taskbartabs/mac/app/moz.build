@@ -15,4 +15,12 @@ CMMFLAGS += [
 
 OS_LIBS += ["-framework Cocoa"]
 
+LDFLAGS += ["-Wl,-rpath,@executable_path/../../../"]
+
 GeckoProgram("pwa", linkage="standalone")
+
+MacOSBundle(
+    f"!/{FINAL_TARGET}/PWA.app",
+    info_plist="Info.plist",
+    binaries=[(f"!/{FINAL_TARGET}/pwa", "pwa")],
+)
